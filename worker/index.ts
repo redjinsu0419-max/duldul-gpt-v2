@@ -11,6 +11,7 @@ interface Env {
   TOUR_API_KEY?: string;
   TMAP_APP_KEY?: string;
   GEMINI_API_KEY?: string;
+  GEMINI_MODEL?: string;
   GROQ_API_KEY?: string;
   OPENROUTER_API_KEY?: string;
   LLAMA_MODEL?: string;
@@ -36,6 +37,7 @@ const runtime = globalThis as typeof globalThis & {
   __DULDUL_TOUR_API_KEY__?: string;
   __DULDUL_TMAP_API_KEY__?: string;
   __DULDUL_GEMINI_API_KEY__?: string;
+  __DULDUL_GEMINI_MODEL__?: string;
   __DULDUL_GROQ_API_KEY__?: string;
   __DULDUL_OPENROUTER_API_KEY__?: string;
   __DULDUL_LLAMA_MODEL__?: string;
@@ -56,6 +58,7 @@ const worker = {
     runtime.__DULDUL_TOUR_API_KEY__ = env.TOUR_API_KEY;
     runtime.__DULDUL_TMAP_API_KEY__ = env.TMAP_APP_KEY;
     runtime.__DULDUL_GEMINI_API_KEY__ = env.GEMINI_API_KEY;
+    runtime.__DULDUL_GEMINI_MODEL__ = env.GEMINI_MODEL;
     runtime.__DULDUL_GROQ_API_KEY__ = env.GROQ_API_KEY;
     runtime.__DULDUL_OPENROUTER_API_KEY__ = env.OPENROUTER_API_KEY;
     runtime.__DULDUL_LLAMA_MODEL__ = env.LLAMA_MODEL;

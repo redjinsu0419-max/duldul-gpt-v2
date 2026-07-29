@@ -1,10 +1,16 @@
 import { sql } from "drizzle-orm";
-import { index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 export const users = sqliteTable("users_v3", {
   id: text("id").primaryKey(),
   displayName: text("display_name").notNull(),
   avatarEmoji: text("avatar_emoji").notNull().default("🙂"),
+  homeAddress: text("home_address").notNull().default(""),
+  homeLat: real("home_lat"),
+  homeLon: real("home_lon"),
+  vehicleModel: text("vehicle_model").notNull().default(""),
+  vehicleFuel: text("vehicle_fuel").notNull().default(""),
+  vehicleEfficiency: real("vehicle_efficiency").notNull().default(0),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
   updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 });
@@ -15,6 +21,7 @@ export const groups = sqliteTable("groups_v3", {
   emoji: text("emoji").notNull().default("👥"),
   color: text("color").notNull().default("#11a6a2"),
   ownerId: text("owner_id").notNull(),
+  interests: text("interests").notNull().default('["레저","커피","식사","핫플"]'),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 });
 
@@ -23,8 +30,12 @@ export const groupMembers = sqliteTable("group_members_v3", {
   userId: text("user_id").notNull(),
   role: text("role").notNull().default("member"),
   statusMessage: text("status_message").notNull().default(""),
+  statusUpdatedAt: text("status_updated_at"),
   joinedAt: text("joined_at").notNull().default(sql`CURRENT_TIMESTAMP`),
   lastSeenAt: text("last_seen_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  lastHeartbeatAt: text("last_heartbeat_at"),
+  visitCount: integer("visit_count").notNull().default(0),
+  totalAccessSeconds: integer("total_access_seconds").notNull().default(0),
 }, (table) => [
   primaryKey({ columns: [table.groupId, table.userId] }),
   index("group_members_user_idx").on(table.userId),
@@ -79,3 +90,19 @@ export const records = sqliteTable("records_v3", {
   contentType: text("content_type"),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 }, (table) => [index("records_group_created_idx").on(table.groupId, table.createdAt)]);
+
+
+export const groupNotices = sqliteTable("group_notices_v3", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  groupId: text("group_id").notNull(),
+  authorId: text("author_id").notNull(),
+  title: text("title").notNull(),
+  body: text("body").notNull().default(""),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [index("group_notices_group_idx").on(table.groupId, table.createdAt)]);
+
+export const noticeReads = sqliteTable("notice_reads_v3", {
+  groupId: text("group_id").notNull(),
+  userId: text("user_id").notNull(),
+  readAt: text("read_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [primaryKey({ columns: [table.groupId, table.userId] })]);

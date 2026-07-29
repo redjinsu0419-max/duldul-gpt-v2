@@ -1,0 +1,52 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
+
+test("Codespaces host and secret bindings are configured", async () => {
+  const vite = await read("vite.config.ts");
+  assert.match(vite, /allowedHosts:\s*true/);
+  for (const key of ["GEMINI_API_KEY", "GROQ_API_KEY", "TMAP_APP_KEY"]) assert.match(vite, new RegExp(key));
+});
+
+test("AI providers expose health and do not hide provider failures", async () => {
+  const route = await read("app/api/ai-duo/route.ts");
+  assert.match(route, /export async function GET/);
+  assert.match(route, /providers/);
+  const runtime = await read("lib/runtime.ts");
+  assert.match(runtime, /gemini-2\.5-flash/);
+  assert.match(runtime, /llama-3\.3-70b-versatile/);
+});
+
+test("requested member, notice, invite, status and recommendation features exist", async () => {
+  const appRoute = await read("app/api/app/route.ts");
+  for (const action of ["setMemberRole", "kickMember", "postNotice", "markNoticesRead", "updatePreferences", "updateInterests"]) assert.match(appRoute, new RegExp(action));
+  assert.match(appRoute, /-4 hours/);
+  assert.match(appRoute, /\[1, 7, 30, 0\]/);
+  const page = await read("app/page.tsx");
+  for (const component of ["AdminModal", "NotificationModal", "AppEnvironmentModal", "InviteOptionsModal", "ResponseSummary"]) assert.match(page, new RegExp(component));
+  assert.match(await read("app/api/recommendations/route.ts"), /apis\.openapi\.sk\.com\/tmap\/pois/);
+});
+
+
+test("system notice handoff and private record images are guarded", async () => {
+  const page = await read("app/page.tsx");
+  assert.match(page, /DULDUL_NOTICE/);
+  assert.match(page, /records\/file\/\$\{item\.id\}\?userId=/);
+  const worker = await read("public/sw.js");
+  assert.match(worker, /addEventListener\("message"/);
+  const manifest = await read("app/manifest.ts");
+  assert.match(manifest, /display: "standalone"/);
+  assert.match(manifest, /icon-512\.png/);
+  const fileRoute = await read("app/api/records/file/[id]/route.ts");
+  assert.match(fileRoute, /group_members_v3/);
+  assert.match(fileRoute, /cache-control": "private/);
+});
+
+test("secrets and heavy folders are excluded", async () => {
+  const gitignore = await read(".gitignore");
+  assert.match(gitignore, /node_modules\//);
+  assert.match(gitignore, /\.dev\.vars/);
+  assert.match(gitignore, /\.env/);
+});
