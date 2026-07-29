@@ -1,35 +1,41 @@
-# 둘둘 1.0 · 다중 모임 PWA
+# 둘둘 · 다중 모임 PWA
 
-둘둘은 가족, 친구, 동료, 여행 멤버 등 여러 모임의 일정과 기록을 한곳에서 관리하고 Gemini와 Llama에게 동시에 질문하는 모바일 우선 웹앱입니다.
+둘둘은 가족, 친구, 동료, 여행 멤버 등 여러 모임의 일정, 참석 응답, 공지, 사진 기록과 쌍둥이 AI 대화를 한곳에서 관리하는 모바일 우선 웹앱입니다.
 
-## 이번 수정에서 바뀐 핵심
+## 주요 기능
 
-- 기존에 코드에 고정돼 있던 특정 사용자 이름을 제거했습니다.
-- 사용자가 처음 실행할 때 이름 또는 별명과 프로필 이모지를 직접 만듭니다.
-- 한 사람이 여러 모임을 만들고 이동할 수 있습니다.
-- 상단의 `모임 이름 ▼` 버튼으로 모임을 바꿉니다.
-- 초대 링크를 만들고 공유하면 상대방이 가입 후 해당 모임에 합류합니다.
-- 모든 일정, 오늘 한 줄, 사진·기록, AI 대화는 선택한 모임 기준으로 분리됩니다.
-- 하단 메뉴는 `홈 / 일정 / AI / 기록 / 설정` 5개로 정리했고 게임 메뉴를 제거했습니다.
-- 접속 중인 모임원은 프로필 테두리와 배경이 2.7초 간격으로 은은하게 밝아졌다 어두워지는 Pulse 효과로 표시됩니다.
-- Gemini와 Llama API를 병렬 호출하고 두 말풍선에서 동시에 타이핑되는 형태로 표시합니다.
-- AI 입력창은 여러 줄 입력, 전송 후 자동 비우기, 중복 전송 방지를 지원합니다.
-- 사진 선택·촬영, 자동 축소, 미리보기, R2 업로드와 기록 삭제를 지원합니다.
-- 핀치 확대, 일반 텍스트 선택, 화면 바운스를 줄였고 안전영역과 가로 화면을 지원합니다.
+- 한 사람이 여러 모임을 만들고 상단에서 전환
+- 1일·7일·30일·무기한 초대 링크
+- 모임별 일정과 참석·미정·불참 응답
+- 응답하지 않은 모임원을 포함한 정확한 미정 인원수
+- 참석 인원수와 참석자 이름 표시
+- 4시간 뒤 자동 만료되는 상태 메시지
+- 오늘 한 줄, 사진·텍스트 기록
+- Gemini와 Llama 동시 답변, 개별 연결 오류 표시
+- 빈 AI 입력창, 줄바꿈 유지, 모임별 기록, 한 번에 대화 지우기
+- 모임 공지, 읽지 않은 공지 표시, 시스템 알림 요청
+- 모임장·운영자 권한, 운영자 지정·해제, 모임원 내보내기
+- 관리자 접속 통계
+- 관심사와 출발 위치를 이용한 TMAP 장소 추천
+- 거리, 예상 이동시간, 날씨가 포함된 클릭형 추천 카드
+- 테마, 글자 크기, 시작 탭, 소리·진동 설정
+- PWA 설치, 모바일 안전영역, 가로 화면, 핀치 확대 제한
+- 모임 가입 여부를 확인하는 사진 파일 접근 보호
 
 ## 기술 구성
 
 - React 19
-- Next.js App Router 호환 구조
+- Next.js App Router 구조
 - Vinext + Vite
 - Cloudflare Workers
 - Cloudflare D1
 - Cloudflare R2
-- PWA 서비스 워커
 - Gemini API
-- Llama API: Groq 또는 OpenRouter
+- Groq 또는 OpenRouter의 Llama
+- TMAP Open API
+- Open-Meteo 날씨 API
 
-## 실행
+## 가장 빠른 Codespaces 실행
 
 Node.js 22.13 이상이 필요합니다.
 
@@ -38,65 +44,124 @@ npm install
 npm run dev
 ```
 
-빌드 확인:
+정상 실행되면 다음 주소가 표시됩니다.
+
+```text
+Local: http://localhost:5173/
+```
+
+Codespaces 아래쪽 `포트` 탭에서 `5173`의 파란 주소를 누릅니다. `vite.config.ts`에서 Codespaces 외부 주소를 허용하고 5173 포트를 고정했습니다.
+
+## GitHub Codespaces Secrets
+
+GitHub 저장소의 `Settings → Secrets and variables → Codespaces`에 아래 이름으로 등록합니다.
+
+```text
+GEMINI_API_KEY
+GROQ_API_KEY
+TMAP_APP_KEY
+```
+
+선택 설정:
+
+```text
+GEMINI_MODEL=gemini-3.6-flash
+LLAMA_MODEL=llama-3.3-70b-versatile
+OPENROUTER_API_KEY
+```
+
+키를 새로 등록하거나 바꾼 뒤에는 Codespace를 완전히 중지한 다음 다시 시작해야 새 환경변수가 들어옵니다. 실제 키는 채팅, README, `.env.example`, GitHub 코드에 적지 않습니다.
+
+## 키 존재 여부 확인
+
+실제 키 내용은 출력하지 않고 존재 여부만 확인합니다.
 
 ```bash
+test -n "$GEMINI_API_KEY" && echo "Gemini 키 있음" || echo "Gemini 키 없음"
+test -n "$GROQ_API_KEY" && echo "Groq 키 있음" || echo "Groq 키 없음"
+test -n "$TMAP_APP_KEY" && echo "TMAP 키 있음" || echo "TMAP 키 없음"
+```
+
+앱의 AI 탭에서는 Gemini와 Llama 상태를 각각 확인할 수 있습니다. 실제 질문을 한 번 보내면 키 존재 여부뿐 아니라 실제 호출 성공 여부도 확인할 수 있습니다.
+
+## 테스트
+
+```bash
+npm run typecheck
+npm run test:static
 npm run build
 npm test
 ```
 
-## 환경변수
+정적 기능 테스트는 현재 5개입니다. 상세 결과와 작업 환경 제한은 다음 파일에 있습니다.
 
-`.env.example`을 참고하세요. 실제 API 키는 GitHub에 올리지 말고 배포 환경의 비밀 변수로 등록합니다.
+- `TEST_REPORT.md`
+- `BUILD_STATUS.md`
 
-필수 또는 권장 키:
+## 데이터베이스
 
-- `GEMINI_API_KEY`
-- `GROQ_API_KEY` 또는 `OPENROUTER_API_KEY`
-- `LLAMA_MODEL` 선택 사항
+기본 마이그레이션:
 
-## 데이터 저장소
+- `drizzle/0000_duldul_multi_group.sql`
+- `drizzle/0001_admin_recommendations.sql`
 
-- `users_v3`: 사용자 프로필
-- `groups_v3`: 모임
-- `group_members_v3`: 모임원, 역할, 상태, 최근 접속
+API 라우트는 기존 데이터베이스에도 필요한 열과 테이블을 자동으로 확인해 추가합니다.
+
+주요 테이블:
+
+- `users_v3`: 프로필, 출발 위치, 차량 정보
+- `groups_v3`: 모임과 관심사
+- `group_members_v3`: 역할, 상태, 접속 통계
 - `group_invites_v3`: 초대 링크
-- `events_v3`: 모임 일정
-- `event_responses_v3`: 참석·미정·불참
+- `group_notices_v3`, `notice_reads_v3`: 공지와 읽음 상태
+- `events_v3`, `event_responses_v3`: 일정과 참석 응답
 - `group_notes_v3`: 오늘 한 줄
 - `records_v3`: 사진과 텍스트 기록
 
-API 라우트가 실행될 때 필요한 테이블을 자동으로 확인해 생성합니다. 새 환경에서는 `drizzle/0000_duldul_multi_group.sql`을 적용해도 됩니다.
+## 알림에 관한 중요한 안내
 
-## 쌍둥이 AI 작동 방식
+알림 권한을 허용하고 앱이 실행 중이거나 백그라운드에서 새 공지를 감지하면 서비스 워커가 휴대전화 시스템 알림을 요청합니다. 소리와 진동은 휴대전화 설정을 따릅니다.
 
-1. 사용자가 질문을 보냅니다.
-2. 서버가 Gemini와 Llama를 병렬로 호출합니다.
-3. 두 답변이 도착하면 앱에서 두 말풍선이 동시에 글자를 입력하는 것처럼 표시합니다.
-4. 두 키가 모두 설정돼 있으면 Gemini가 두 답변의 공통 결론을 짧게 정리합니다.
-5. AI 대화 기록은 브라우저에 모임별로 저장됩니다.
+앱을 완전히 종료하고 화면을 꺼둔 상태에서도 즉시 도착하는 푸시 알림은 공개 배포 주소, Web Push 구독, 푸시 발송 서버와 별도 비밀키 설정이 필요합니다. 현재 소스에는 그 비밀키를 넣지 않았습니다.
 
-현재 UI의 타이핑은 병렬 API 결과를 받은 뒤 재생하는 방식입니다. 완전한 토큰 단위 실시간 스트리밍은 SSE 또는 WebSocket을 붙이는 다음 단계 작업입니다.
+## 수정본 ZIP을 기존 Codespaces에 덮어쓰기
 
-## 모바일 앱으로 공개하기 전 반드시 보강할 부분
+1. 수정본 ZIP을 Codespaces 왼쪽 파일 목록으로 끌어다 놓습니다.
+2. 새 터미널에서 ZIP 이름에 맞춰 실행합니다.
 
-현재 버전은 작동 가능한 MVP입니다. 공개 앱스토어 출시 전에는 다음을 추가해야 합니다.
+```bash
+unzip -o duldul-gpt-v2-fixed-all.zip
+npm install
+npm run dev
+```
 
-- 이메일, 휴대전화, 소셜 로그인 같은 검증된 인증
-- 사용자 ID 위조를 막는 서버 세션과 권한 검사
-- 초대 링크 폐기, 재발급, 승인 방식
-- 모임장 이전과 운영자 지정 화면
-- 실제 Web Push 구독 서버와 푸시 발송 작업
-- 개인정보 처리방침, 이용약관, 신고·차단·탈퇴 기능
-- 이미지 유해성 검사와 저장 용량 제한
-- 데이터 삭제 및 계정 삭제 API
-- 앱스토어용 Capacitor 또는 네이티브 포장
+ZIP 안의 파일이 현재 프로젝트에 덮어써집니다. `.git` 폴더와 Codespaces Secrets는 ZIP에 들어 있지 않으므로 그대로 유지됩니다.
 
-## 디자인 참고 이미지
+변경 내용을 GitHub에 저장하려면:
 
-- `docs/home-ui-concept.png`
-- `docs/menu-ui-concept.png`
+```bash
+git add .
+git commit -m "둘둘 통합 수정"
+git push
+```
 
-## GitHub 업로드
+## 최신 프로젝트 ZIP 받기
 
-ZIP을 풀었을 때 보이는 파일과 폴더를 저장소 최상단에 올리면 됩니다. `node_modules`, 실제 `.env`, 실제 API 키는 올리지 않습니다.
+Codespaces 새 터미널에서 실행합니다.
+
+```bash
+npm run export:zip
+```
+
+왼쪽 파일 목록에 생긴 `duldul-latest.zip`을 마우스 오른쪽 버튼으로 눌러 `Download`를 선택합니다.
+
+## ChatGPT에서 계속 수정하는 가장 안전한 방법
+
+저장소를 공개하거나 API 키를 보여줄 필요가 없습니다.
+
+1. Codespaces에서 `npm run export:zip`
+2. 생성된 `duldul-latest.zip` 다운로드
+3. 새 채팅에 ZIP 업로드
+4. 원하는 수정 목록 전달
+
+지금처럼 최신 ZIP을 올리면 소스 전체를 읽고 수정본 ZIP으로 다시 정리할 수 있습니다. 비밀키는 계속 GitHub Codespaces Secrets에만 보관합니다.

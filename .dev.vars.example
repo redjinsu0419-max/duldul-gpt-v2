@@ -1,0 +1,10 @@
+# Cloudflare Wrangler 로컬 실행용 예시. 이 파일을 .dev.vars로 복사하고 실제 키를 입력하세요.
+GEMINI_API_KEY=""
+GEMINI_MODEL="gemini-3.6-flash"
+GROQ_API_KEY=""
+OPENROUTER_API_KEY=""
+LLAMA_MODEL="llama-3.3-70b-versatile"
+TMAP_APP_KEY=""
+VAPID_PUBLIC_KEY=
+VAPID_PRIVATE_KEY=
+VAPID_SUBJECT=
