@@ -1,12 +1,14 @@
 "use client";
 
+
 import {
   Bell, Bot, CalendarDays, Camera, Check, ChevronDown, ChevronLeft, ChevronRight,
   Clock3, Copy, ExternalLink, FileText, Home, Image as ImageIcon, Link2, LoaderCircle,
-  MapPin, Megaphone, Plus, Send, Settings, Shield, Sparkles, Trash2, UserMinus,
+  MapPin, Megaphone, MessageCircle, Plus, Send, Settings, Shield, Sparkles, Trash2, UserMinus,
   UsersRound, X,
 } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+
 
 type User = {
   id: string; display_name: string; avatar_emoji: string; home_address?: string; home_lat?: number | null;
@@ -36,12 +38,13 @@ type RecordItem = {
   content_type?: string; created_at: string; display_name: string; avatar_emoji: string;
 };
 type ChatMessage = { id: string; role: "user" | "gemini" | "llama" | "consensus"; text: string; pending?: boolean };
+type GroupChatMessage = { id: number; group_id: string; user_id: string; body: string; created_at: string; display_name: string; avatar_emoji: string };
 type Recommendation = {
   id: string; name: string; category: string; address: string; distanceKm: number | null;
   durationMin: number | null; weather: string; temperature: number | null; mapUrl: string; source: string;
 };
 type RecommendationPayload = { needsLocation: boolean; interests: string[]; recommendations: Recommendation[]; warning?: string };
-type Tab = "home" | "calendar" | "ai" | "records" | "settings";
+type Tab = "home" | "calendar" | "chat" | "ai" | "records" | "settings";
 type AppPayload = { user: User | null; groups: Group[]; invite?: Record<string, unknown> | null };
 type FeedPayload = { events: EventItem[]; responses: EventResponse[]; notes: Note[] };
 type AppPreferences = {
@@ -49,12 +52,14 @@ type AppPreferences = {
   reduceMotion: boolean; sound: boolean; vibration: boolean;
 };
 
+
 const avatarOptions = ["🙂", "😊", "😎", "🥰", "🤗", "🧑", "👩", "👨", "🧒", "👵", "👴", "🐻"];
 const groupEmojiOptions = ["👥", "🏠", "💛", "🚗", "✈️", "⚽", "🍽️", "🎓", "🏢", "🎉"];
 const groupColors = ["#11a6a2", "#3977e8", "#8a62d6", "#f06f61", "#ef9a32", "#2d9b63"];
 const interestOptions = ["레저", "커피", "식사", "핫플", "여행", "축제", "아이와", "드라이브"];
 const responseLabel = { going: "참석", pending: "미정", declined: "불참" } as const;
 const defaultPreferences: AppPreferences = { theme: "system", fontScale: "normal", startTab: "home", reduceMotion: false, sound: false, vibration: true };
+
 
 function localDate(date = new Date()) {
   const value = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
@@ -115,6 +120,7 @@ function beep() {
   } catch { /* browser blocked sound */ }
 }
 
+
 export default function DuldulApp() {
   const [user, setUser] = useState<User | null>(null);
   const [groups, setGroups] = useState<Group[]>([]);
@@ -143,16 +149,18 @@ export default function DuldulApp() {
   const inviteToken = typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("invite") || "";
   const activeGroup = groups.find((group) => group.id === activeGroupId) || groups[0] || null;
 
+
   useEffect(() => {
     const prefs = loadPreferences();
     const requestedTab = new URLSearchParams(window.location.search).get("tab") as Tab | null;
-    const firstTab = requestedTab && ["home", "calendar", "ai", "records", "settings"].includes(requestedTab) ? requestedTab : prefs.startTab;
+    const firstTab = requestedTab && ["home", "calendar", "chat", "ai", "records", "settings"].includes(requestedTab) ? requestedTab : prefs.startTab;
     setPreferences(prefs); setTab(firstTab); applyPreferences(prefs);
     if ("serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js").catch(() => undefined);
     const onUnhandled = (event: PromiseRejectionEvent) => { event.preventDefault(); console.warn("둘둘 처리되지 않은 요청", event.reason); };
     window.addEventListener("unhandledrejection", onUnhandled);
     return () => window.removeEventListener("unhandledrejection", onUnhandled);
   }, []);
+
 
   const applyApp = useCallback((data: AppPayload) => {
     setUser(data.user);
@@ -165,6 +173,7 @@ export default function DuldulApp() {
       return nextGroups[0]?.id || "";
     });
   }, []);
+
 
   const bootstrap = useCallback(async (userId: string, silent = false) => {
     try {
@@ -182,11 +191,13 @@ export default function DuldulApp() {
     }
   }, [applyApp, inviteToken]);
 
+
   useEffect(() => {
     const userId = localStorage.getItem("duldul-user-id");
     if (!userId) { setLoading(false); return; }
     void bootstrap(userId).catch(() => undefined).finally(() => setLoading(false));
   }, [bootstrap]);
+
 
   const loadFeed = useCallback(async (silent = true) => {
     if (!user?.id || !activeGroupId) return;
@@ -212,6 +223,7 @@ export default function DuldulApp() {
     finally { setRecommendLoading(false); }
   }, [activeGroupId, user?.id]);
 
+
   useEffect(() => {
     if (!activeGroup || !user) return;
     localStorage.setItem("duldul-active-group", activeGroup.id);
@@ -226,6 +238,7 @@ export default function DuldulApp() {
     }, 45000);
     return () => window.clearInterval(timer);
   }, [activeGroup?.id, bootstrap, loadFeed, loadRecords, loadRecommendations, user?.id]);
+
 
   useEffect(() => {
     if (!activeGroup) return;
@@ -246,9 +259,11 @@ export default function DuldulApp() {
     previousUnread.current[activeGroup.id] = activeGroup.unread_notice_count;
   }, [activeGroup, preferences.sound, preferences.vibration]);
 
+
   useEffect(() => {
     if (!notice) return; const timer = window.setTimeout(() => setNotice(""), 3600); return () => window.clearTimeout(timer);
   }, [notice]);
+
 
   async function register(displayName: string, avatarEmoji: string) {
     const userId = makeLocalId();
@@ -316,9 +331,11 @@ export default function DuldulApp() {
     setPreferences(next); localStorage.setItem("duldul-app-preferences", JSON.stringify(next)); applyPreferences(next); setEnvironmentOpen(false); setNotice("앱 환경을 저장했어요.");
   }
 
+
   if (loading) return <main className="loading-screen"><LoaderCircle /><p>둘둘을 준비하고 있어요.</p></main>;
   if (!user) return <Onboarding onSubmit={register} inviteToken={inviteToken} />;
   if (!groups.length) return <><EmptyGroups user={user} onCreate={() => setCreateGroupOpen(true)} />{createGroupOpen && <CreateGroupModal onClose={() => setCreateGroupOpen(false)} onCreate={createGroup} />}{notice && <div className="toast">{notice}</div>}</>;
+
 
   return <main className="app-shell">
     <TopBar group={activeGroup} onGroupMenu={() => setGroupMenu(true)} onNotifications={() => void openNotifications()} />
@@ -333,6 +350,7 @@ export default function DuldulApp() {
           } catch (error) { setNotice(error instanceof Error ? error.message : "상태를 저장하지 못했어요."); }
         }} />}
       {tab === "calendar" && activeGroup && <CalendarView group={activeGroup} user={user} feed={feed} onRespond={respond} onCreate={() => setEventOpen(true)} />}
+      {tab === "chat" && activeGroup && <GroupChatView group={activeGroup} user={user} />}
       {tab === "ai" && activeGroup && <TwinAiView group={activeGroup} user={user} />}
       {tab === "records" && activeGroup && <RecordsView records={records} user={user} onAdd={() => setRecordOpen(true)} onDelete={async (id) => {
         try {
@@ -382,9 +400,11 @@ export default function DuldulApp() {
   </main>;
 }
 
+
 function TopBar({ group, onGroupMenu, onNotifications }: { group: Group | null; onGroupMenu: () => void; onNotifications: () => void }) {
   return <header className="topbar"><strong className="brand">둘둘</strong><button className="group-switch" onClick={onGroupMenu} aria-label="모임 바꾸기"><span>{group?.emoji || "👥"}</span>{group?.name || "모임 선택"}<ChevronDown /></button><div className="top-actions"><button aria-label="공지와 알림" onClick={onNotifications}><Bell />{Boolean(group?.unread_notice_count) && <i />}</button></div></header>;
 }
+
 
 function HomeView({ group, user, feed, recommendations, recommendLoading, onRefreshRecommendations, onRespond, onTab, onEvent, onInvite, onNote, onStatus }: {
   group: Group; user: User; feed: FeedPayload; recommendations: RecommendationPayload; recommendLoading: boolean;
@@ -405,6 +425,7 @@ function HomeView({ group, user, feed, recommendations, recommendLoading, onRefr
   </div>;
 }
 
+
 function ResponseButtons({ selected, onSelect }: { selected: EventResponse["response"]; onSelect: (value: EventResponse["response"]) => void }) {
   return <div className="response-buttons">{(["going", "pending", "declined"] as const).map((value) => <button type="button" key={value} className={`${value} ${selected === value ? "selected" : ""}`} onClick={() => onSelect(value)}>{value === "going" ? <Check /> : value === "pending" ? <Clock3 /> : <X />}{responseLabel[value]}</button>)}</div>;
 }
@@ -417,12 +438,64 @@ function ResponseSummary({ group, responses }: { group: Group; responses: EventR
   return <div className="response-summary"><span>참석 {counts.going}</span><span>미정 {counts.pending}</span><span>불참 {counts.declined}</span>{goingNames.length > 0 && <small>참석: {goingNames.join(", ")}</small>}</div>;
 }
 
+
 function CalendarView({ group, user, feed, onRespond, onCreate }: { group: Group; user: User; feed: FeedPayload; onRespond: (eventId: number, response: EventResponse["response"]) => void; onCreate: () => void }) {
   const [month, setMonth] = useState(() => new Date()); const year = month.getFullYear(); const mon = month.getMonth();
   const first = new Date(year, mon, 1); const last = new Date(year, mon + 1, 0).getDate();
   const cells: Array<number | null> = [...Array(first.getDay()).fill(null), ...Array.from({ length: last }, (_, index) => index + 1)]; while (cells.length % 7) cells.push(null);
   const future = feed.events.filter((item) => eventDateTime(item) >= Date.now()).sort((a, b) => eventDateTime(a) - eventDateTime(b));
   return <div className="page calendar-page"><header className="page-heading"><div><small>{group.name}</small><h1>일정</h1></div><button className="round-action" onClick={onCreate}><Plus /></button></header><section className="calendar-card card"><header><button onClick={() => setMonth(new Date(year, mon - 1, 1))}><ChevronLeft /></button><strong>{year}년 {mon + 1}월</strong><button onClick={() => setMonth(new Date(year, mon + 1, 1))}><ChevronRight /></button></header><div className="calendar-grid">{["일", "월", "화", "수", "목", "금", "토"].map((day) => <span className="weekday" key={day}>{day}</span>)}{cells.map((day, index) => { if (!day) return <span className="day empty" key={`e-${index}`} />; const date = `${year}-${String(mon + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`; const count = feed.events.filter((event) => event.event_date === date).length; return <span className={`day ${date === localDate() ? "today" : ""}`} key={date}><b>{day}</b>{count > 0 && <i>{count}</i>}</span>; })}</div></section><section className="section-block"><header className="section-title"><div><CalendarDays /><strong>다가오는 일정</strong></div></header><div className="event-list">{future.map((event) => { const mine = feed.responses.find((item) => item.event_id === event.id && item.user_id === user.id)?.response || "pending"; const eventResponses = feed.responses.filter((item) => item.event_id === event.id); return <article className="event-row card expanded" key={event.id}><div className="event-date"><strong>{event.event_date.slice(5).replace("-", ".")}</strong><small>{event.event_time}</small></div><div className="event-details"><h3>{event.title}</h3><p><MapPin />{event.place || "장소 미정"}</p><small>{event.memo}</small><ResponseButtons selected={mine} onSelect={(value) => onRespond(event.id, value)} /><ResponseSummary group={group} responses={eventResponses} /></div></article>; })}{!future.length && <p className="empty-copy">등록된 일정이 없어요.</p>}</div></section></div>;
+}
+
+
+function GroupChatView({ group, user }: { group: Group; user: User }) {
+  const [messages, setMessages] = useState<GroupChatMessage[]>([]);
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const bottom = useRef<HTMLDivElement | null>(null);
+  const load = useCallback(async (silent = false) => {
+    try {
+      const params = new URLSearchParams({ groupId: group.id, userId: user.id });
+      const data = await requestJson<{ messages: GroupChatMessage[] }>(`/api/group-chat?${params}`);
+      setMessages(Array.isArray(data.messages) ? data.messages : []);
+      setError("");
+    } catch (err) { if (!silent) setError(err instanceof Error ? err.message : "채팅을 불러오지 못했어요."); }
+  }, [group.id, user.id]);
+  useEffect(() => {
+    void load();
+    const timer = window.setInterval(() => void load(true), 5000);
+    return () => window.clearInterval(timer);
+  }, [load]);
+  useEffect(() => { bottom.current?.scrollIntoView({ behavior: "smooth" }); }, [messages]);
+  async function sendMessage(event: FormEvent) {
+    event.preventDefault();
+    const body = input.trim();
+    if (!body || busy) return;
+    setBusy(true); setError("");
+    try {
+      const data = await requestJson<{ messages: GroupChatMessage[] }>("/api/group-chat", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ groupId: group.id, userId: user.id, body }),
+      });
+      setMessages(data.messages || []); setInput("");
+    } catch (err) { setError(err instanceof Error ? err.message : "메시지를 보내지 못했어요."); }
+    finally { setBusy(false); }
+  }
+  return <div className="page group-chat-page">
+    <div className="page-heading"><div><small>우리끼리 이야기</small><h1>우리 채팅</h1><p>{group.name} 모임원 모두에게 보입니다.</p></div><button className="round-action" onClick={() => void load()} aria-label="채팅 새로고침"><MessageCircle /></button></div>
+    <section className="group-chat-card card">
+      <div className="group-chat-list">
+        {!messages.length && !error && <div className="group-chat-empty"><MessageCircle /><strong>첫 메시지를 남겨보세요.</strong><p>같은 모임의 대화가 여기에 함께 저장됩니다.</p></div>}
+        {messages.map((message) => { const mine = message.user_id === user.id; return <article key={message.id} className={mine ? "group-message mine" : "group-message"}>
+          {!mine && <span className="group-message-avatar">{message.avatar_emoji}</span>}<div><small>{mine ? "나" : message.display_name}</small><p>{message.body}</p><time>{new Date(message.created_at.replace(" ", "T") + "Z").toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}</time></div>
+        </article>; })}
+        <div ref={bottom} />
+      </div>
+      {error && <p className="group-chat-error">{error}</p>}
+      <form className="group-chat-compose" onSubmit={sendMessage}><textarea value={input} onChange={(event) => setInput(event.target.value)} placeholder="우리 모임에 메시지 보내기…" maxLength={500} rows={1} /><button disabled={busy || !input.trim()} aria-label="메시지 보내기"><Send /></button></form>
+    </section>
+  </div>;
 }
 
 function TwinAiView({ group, user }: { group: Group; user: User }) {
@@ -456,10 +529,12 @@ function TwinAiView({ group, user }: { group: Group; user: User }) {
   return <div className="page ai-page"><header className="page-heading"><div><small>{group.name}</small><h1>쌍둥이 AI 대화방</h1><p>Gemini와 Llama가 동시에 생각하고 답해요.</p></div><button className="round-action" onClick={() => keep([])} aria-label="대화 지우기"><Trash2 /></button></header><div className="provider-status"><span className={health.gemini?.connected ? "ok" : "bad"}>Gemini {health.gemini?.connected ? "연결됨" : "확인 필요"}</span><span className={health.llama?.connected ? "ok" : "bad"}>Llama {health.llama?.connected ? "연결됨" : "확인 필요"}</span></div><div className="ai-chatroom">{!messages.length && <section className="ai-welcome card"><div><Sparkles /></div><h2>둘에게 한 번에 물어보세요.</h2><p>여행, 맛집, 카페, 축제, 일정과 사진 이야기를 두 관점으로 정리해 드려요.</p><div>{["이번 주말 모임 장소 추천해줘", "6명이 갈 맛집 골라줘", "사진 내용을 함께 정리해줘"].map((item) => <button key={item} onClick={() => void ask(item)}>{item}</button>)}</div></section>}{messages.map((message) => { if (message.role === "user") return <article className="chat-user" key={message.id}><p>{message.text}</p><small>{user.display_name}</small></article>; if (message.role === "consensus") return <article className="consensus-card card" key={message.id}><strong><UsersRound /> 둘둘 함께 정리</strong><p>{message.text}</p></article>; return <article className={`ai-answer ${message.role}`} key={message.id}><header><span>{message.role === "gemini" ? "✦" : "L"}</span><strong>{message.role === "gemini" ? "Gemini" : "Llama"}</strong>{message.pending && <i><b /><b /><b /></i>}</header><p>{message.text || "답변을 준비하고 있어요…"}<span className={message.pending ? "typing-caret" : ""} /></p></article>; })}<div ref={bottom} /></div><form className="ai-composer" onSubmit={(event) => { event.preventDefault(); void ask(input); }}><textarea value={input} onChange={(event) => setInput(event.target.value)} placeholder="둘에게 물어볼 내용을 입력하세요…" rows={1} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void ask(input); } }} /><button disabled={busy || !input.trim()} aria-label="보내기">{busy ? <LoaderCircle className="spin" /> : <Send />}</button></form></div>;
 }
 
+
 function RecordsView({ records, user, onAdd, onDelete }: { records: RecordItem[]; user: User; onAdd: () => void; onDelete: (id: string) => void }) {
   const [filter, setFilter] = useState<"all" | "photo" | "text">("all"); const shown = filter === "all" ? records : records.filter((item) => item.type === filter);
   return <div className="page records-page"><header className="page-heading"><div><small>사진과 이야기</small><h1>기록</h1></div><button className="round-action" onClick={onAdd}><Plus /></button></header><div className="segment"><button className={filter === "all" ? "active" : ""} onClick={() => setFilter("all")}>전체</button><button className={filter === "photo" ? "active" : ""} onClick={() => setFilter("photo")}>사진</button><button className={filter === "text" ? "active" : ""} onClick={() => setFilter("text")}>타임라인</button></div><div className="record-grid">{shown.map((item) => <article className={`record-card card ${item.type}`} key={item.id}>{item.type === "photo" && <img src={`/api/records/file/${item.id}?userId=${encodeURIComponent(user.id)}`} alt={item.title} />}<div className="record-body"><header><span>{item.avatar_emoji}</span><div><strong>{item.title}</strong><small>{item.display_name} · {prettyDate(item.created_at.slice(0, 10))}</small></div>{item.user_id === user.id && <button onClick={() => onDelete(item.id)}><Trash2 /></button>}</header>{item.body && <p>{item.body}</p>}</div></article>)}{!shown.length && <div className="records-empty"><ImageIcon /><strong>아직 기록이 없어요.</strong><p>첫 사진이나 이야기를 남겨보세요.</p><button onClick={onAdd}><Plus /> 기록 추가</button></div>}</div></div>;
 }
+
 
 function SettingsView({ user, group, groups, onInvite, onProfile, onPreferences, onInterests, onCreateGroup, onAdmin, onEnvironment }: {
   user: User; group: Group; groups: Group[]; onInvite: () => void; onProfile: (name: string, emoji: string) => void;
@@ -476,10 +551,12 @@ function SettingsView({ user, group, groups, onInvite, onProfile, onPreferences,
   return <div className="page settings-page"><header className="page-heading"><div><small>내 정보와 모임 관리</small><h1>설정</h1></div></header><section className="profile-settings card"><div className="big-avatar">{emoji}</div><div><label>이름 또는 별명<input value={name} onChange={(event) => setName(event.target.value)} maxLength={30} /></label><div className="emoji-picker">{avatarOptions.map((option) => <button className={emoji === option ? "active" : ""} key={option} onClick={() => setEmoji(option)}>{option}</button>)}</div><button className="primary-button" onClick={() => onProfile(name.trim(), emoji)}>프로필 저장</button></div></section><section className="preference-card card"><header><div><MapPin /><strong>출발 위치와 차량</strong></div><small>추천 거리·시간 계산용</small></header><label>출발 주소<input value={homeAddress} onChange={(event) => setHomeAddress(event.target.value)} placeholder="예: 부산 해운대구" /></label><button className="secondary-button" onClick={() => { if (!navigator.geolocation) return; navigator.geolocation.getCurrentPosition((position) => { setHomeLat(Number(position.coords.latitude.toFixed(6))); setHomeLon(Number(position.coords.longitude.toFixed(6))); if (!homeAddress) setHomeAddress("현재 위치"); }, () => undefined, { enableHighAccuracy: true, timeout: 10000 }); }}><MapPin /> 현재 위치 사용</button><div className="two-inputs"><label>위도<input type="number" step="0.000001" value={homeLat} onChange={(event) => setHomeLat(event.target.value === "" ? "" : Number(event.target.value))} /></label><label>경도<input type="number" step="0.000001" value={homeLon} onChange={(event) => setHomeLon(event.target.value === "" ? "" : Number(event.target.value))} /></label></div><div className="two-inputs"><label>차량 모델<input value={vehicleModel} onChange={(event) => setVehicleModel(event.target.value)} placeholder="예: K5" /></label><label>연료<select value={vehicleFuel} onChange={(event) => setVehicleFuel(event.target.value)}><option value="">선택 안 함</option><option>휘발유</option><option>경유</option><option>LPG</option><option>하이브리드</option><option>전기</option></select></label></div><label>평균 연비(km/L)<input type="number" min="0" step="0.1" value={vehicleEfficiency} onChange={(event) => setVehicleEfficiency(event.target.value === "" ? "" : Number(event.target.value))} /></label><button className="primary-button" disabled={saving} onClick={async () => { setSaving(true); try { await onPreferences({ homeAddress: homeAddress.trim(), homeLat, homeLon, vehicleModel: vehicleModel.trim(), vehicleFuel, vehicleEfficiency }); } finally { setSaving(false); } }}>{saving ? "저장 중…" : "위치·차량 저장"}</button></section><section className="interest-settings card"><header><div><Sparkles /><strong>모임 관심사</strong></div><small>최대 4개</small></header><div className="interest-select">{interestOptions.map((item) => <button className={interests.includes(item) ? "active" : ""} key={item} onClick={() => toggleInterest(item)}>{item}</button>)}</div>{["owner", "manager"].includes(group.role) ? <button className="secondary-button" onClick={() => void onInterests(interests)}>관심사 저장</button> : <small>모임장 또는 운영자가 바꿀 수 있어요.</small>}</section><section className="settings-list card"><button onClick={async () => { if (!("Notification" in window)) return; setNotification(await Notification.requestPermission()); }}><Bell /><div><strong>알림 권한</strong><small>{notification === "granted" ? "브라우저 알림이 허용됐어요." : "공지 알림 권한을 허용하세요."}</small></div><ChevronRight /></button><button onClick={onInvite}><Link2 /><div><strong>{group.name} 초대장</strong><small>1일·7일·30일·무기한 중에서 고릅니다.</small></div><ChevronRight /></button><button onClick={onCreateGroup}><UsersRound /><div><strong>새 모임 만들기</strong><small>현재 {groups.length}개 모임에 참여 중이에요.</small></div><ChevronRight /></button>{["owner", "manager"].includes(group.role) && <button onClick={onAdmin}><Shield /><div><strong>관리자 센터</strong><small>운영자, 모임원, 접속 현황을 관리합니다.</small></div><ChevronRight /></button>}<button onClick={onEnvironment}><Settings /><div><strong>앱 환경</strong><small>테마, 글자 크기, 시작 화면, 소리와 진동</small></div><ChevronRight /></button></section><section className="about-card card"><strong>둘둘</strong><p>여러 모임의 일정, 추억, 대화를 한곳에 모으는 AI 모임 앱</p><small>다중 모임 PWA</small></section></div>;
 }
 
+
 function BottomNav({ tab, setTab }: { tab: Tab; setTab: (tab: Tab) => void }) {
-  const items = [{ id: "home" as Tab, label: "홈", icon: Home }, { id: "calendar" as Tab, label: "일정", icon: CalendarDays }, { id: "ai" as Tab, label: "AI", icon: Sparkles }, { id: "records" as Tab, label: "기록", icon: ImageIcon }, { id: "settings" as Tab, label: "설정", icon: Settings }];
+  const items = [{ id: "home" as Tab, label: "홈", icon: Home }, { id: "calendar" as Tab, label: "일정", icon: CalendarDays }, { id: "chat" as Tab, label: "채팅", icon: MessageCircle }, { id: "ai" as Tab, label: "AI", icon: Sparkles }, { id: "records" as Tab, label: "기록", icon: ImageIcon }, { id: "settings" as Tab, label: "설정", icon: Settings }];
   return <nav className="bottom-nav">{items.map(({ id, label, icon: Icon }) => <button key={id} className={tab === id ? "active" : ""} onClick={() => { setTab(id); window.scrollTo({ top: 0 }); }}><Icon /><span>{label}</span></button>)}</nav>;
 }
+
 
 function Onboarding({ onSubmit, inviteToken }: { onSubmit: (name: string, emoji: string) => Promise<void>; inviteToken: string }) {
   const [name, setName] = useState(""); const [emoji, setEmoji] = useState("🙂"); const [busy, setBusy] = useState(false); const [error, setError] = useState("");
