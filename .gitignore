@@ -11,3 +11,6 @@ dist/
 *.zip
 .DS_Store
 duldul-work-private-*.zip
+.env.local
+.wrangler/state/
+duldul-private-full-*.zip

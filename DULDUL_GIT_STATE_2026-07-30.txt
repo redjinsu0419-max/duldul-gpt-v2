@@ -1,0 +1,12 @@
+=== 저장 전 Git 상태 ===
+## main...origin/main
+ M .gitignore
+?? DULDUL_GIT_STATE_2026-07-30.txt
+?? DULDUL_HANDOFF_2026-07-30.md
+
+=== 최근 커밋 ===
+775b30d R2 없이 둘둘 우선 배포
+1c47a8f Cloudflare 빌드 스크립트 실행 권한 수정
+0bd3378 Work 둘둘 통합 수정본 적용
+da7e34c Work 수정본 적용 전 백업
+8e18958 2026-07-29 둘둘 작업 상태 저장
