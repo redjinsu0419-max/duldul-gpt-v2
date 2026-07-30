@@ -51,7 +51,7 @@ export async function askGemini(input: {
       body: JSON.stringify({
         system_instruction: { parts: [{ text: system }] },
         contents: [...history, { role: "user", parts: [{ text: prompt }] }],
-        generationConfig: { maxOutputTokens: 4096, thinkingConfig: { thinkingLevel: "low" } },
+        generationConfig: { maxOutputTokens: 4096 },
       }),
       signal: AbortSignal.timeout(28000),
     });
