@@ -121,6 +121,67 @@ function beep() {
 }
 
 
+
+const PENDING_INVITE_KEY = "duldul-pending-invite";
+const USER_COOKIE_KEY = "duldul_user_id";
+
+function readCookie(name: string) {
+  if (typeof document === "undefined") return "";
+  const prefix = encodeURIComponent(name) + "=";
+  const item = document.cookie.split(";").map((value) => value.trim()).find((value) => value.startsWith(prefix));
+  return item ? decodeURIComponent(item.slice(prefix.length)) : "";
+}
+function saveCookie(name: string, value: string) {
+  if (typeof document === "undefined" || !value) return;
+  document.cookie = encodeURIComponent(name) + "=" + encodeURIComponent(value) + "; Path=/; Max-Age=31536000; SameSite=Lax; Secure";
+}
+function readInviteTokenFromBrowser() {
+  if (typeof window === "undefined") return "";
+  const queryToken = new URLSearchParams(window.location.search).get("invite") || "";
+  if (queryToken) {
+    localStorage.setItem(PENDING_INVITE_KEY, queryToken);
+    saveCookie(PENDING_INVITE_KEY, queryToken);
+    return queryToken;
+  }
+  return localStorage.getItem(PENDING_INVITE_KEY) || readCookie(PENDING_INVITE_KEY);
+}
+function readStoredUserId() {
+  if (typeof window === "undefined") return "";
+  const userId = localStorage.getItem("duldul-user-id") || readCookie(USER_COOKIE_KEY);
+  if (userId) localStorage.setItem("duldul-user-id", userId);
+  return userId;
+}
+function persistUserId(userId: string) {
+  localStorage.setItem("duldul-user-id", userId);
+  saveCookie(USER_COOKIE_KEY, userId);
+}
+function isKakaoInAppBrowser() {
+  return typeof navigator !== "undefined" && /KAKAOTALK/i.test(navigator.userAgent);
+}
+function InviteBrowserGate({ inviteToken }: { inviteToken: string }) {
+  const isIOS = typeof navigator !== "undefined" && /iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const openExternal = async () => {
+    const url = new URL(window.location.href);
+    url.searchParams.set("invite", inviteToken);
+    localStorage.setItem(PENDING_INVITE_KEY, inviteToken);
+    saveCookie(PENDING_INVITE_KEY, inviteToken);
+    if (!isIOS) {
+      const fallback = encodeURIComponent(url.toString());
+      window.location.href = "intent://" + url.host + url.pathname + url.search + "#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=" + fallback + ";end";
+      return;
+    }
+    await navigator.clipboard?.writeText(url.toString()).catch(() => undefined);
+  };
+  return <main className="invite-browser-gate"><section className="invite-browser-card">
+    <div className="invite-browser-logo">둘둘</div>
+    <small>모임 초대장이 도착했어요</small>
+    <h1>기본 브라우저에서<br />초대를 수락해 주세요.</h1>
+    <p>카카오톡 안에서 가입하면 설치한 둘둘 앱과 참여 정보가 분리될 수 있어요.</p>
+    <button onClick={() => void openExternal()}>{isIOS ? "초대 링크 복사하기" : "Chrome에서 초대 수락하기"}</button>
+    {isIOS && <div className="ios-invite-help"><strong>아이폰에서 여는 방법</strong><span>아래 공유 버튼을 누른 뒤 “Safari에서 열기”를 선택하고, 방금 복사한 링크를 붙여 넣으세요.</span></div>}
+  </section></main>;
+}
+
 export default function DuldulApp() {
   const [user, setUser] = useState<User | null>(null);
   const [groups, setGroups] = useState<Group[]>([]);
@@ -146,7 +207,7 @@ export default function DuldulApp() {
   const [environmentOpen, setEnvironmentOpen] = useState(false);
   const [preferences, setPreferences] = useState<AppPreferences>(defaultPreferences);
   const previousUnread = useRef<Record<string, number>>({});
-  const inviteToken = typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("invite") || "";
+  const inviteToken = readInviteTokenFromBrowser();
   const activeGroup = groups.find((group) => group.id === activeGroupId) || groups[0] || null;
 
 
@@ -193,7 +254,7 @@ export default function DuldulApp() {
 
 
   useEffect(() => {
-    const userId = localStorage.getItem("duldul-user-id");
+    const userId = readStoredUserId();
     if (!userId) { setLoading(false); return; }
     void bootstrap(userId).catch(() => undefined).finally(() => setLoading(false));
   }, [bootstrap]);
@@ -271,7 +332,7 @@ export default function DuldulApp() {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ action: "register", userId, displayName, avatarEmoji, inviteToken }),
     });
-    localStorage.setItem("duldul-user-id", data.userId); applyApp(data);
+    persistUserId(data.userId); applyApp(data);
     if (inviteToken) {
       const joined = await requestJson<AppPayload & { groupId: string }>("/api/app", {
         method: "POST", headers: { "content-type": "application/json" },
@@ -332,6 +393,7 @@ export default function DuldulApp() {
   }
 
 
+  if (inviteToken && isKakaoInAppBrowser()) return <InviteBrowserGate inviteToken={inviteToken} />;
   if (loading) return <main className="loading-screen"><LoaderCircle /><p>둘둘을 준비하고 있어요.</p></main>;
   if (!user) return <Onboarding onSubmit={register} inviteToken={inviteToken} />;
   if (!groups.length) return <><EmptyGroups user={user} onCreate={() => setCreateGroupOpen(true)} />{createGroupOpen && <CreateGroupModal onClose={() => setCreateGroupOpen(false)} onCreate={createGroup} />}{notice && <div className="toast">{notice}</div>}</>;

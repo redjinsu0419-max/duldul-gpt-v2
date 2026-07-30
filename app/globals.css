@@ -69,3 +69,28 @@ button,input,textarea,select{font:inherit}button{border:0;color:inherit;cursor:p
 .group-message>div{min-width:0}.group-message small{display:block;margin:0 5px 4px;color:var(--muted);font-size:.64rem;font-weight:800}.group-message p{margin:0;padding:10px 13px;border-radius:5px 17px 17px 17px;background:#fff;border:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.48;font-size:.82rem;color:var(--ink)}.group-message.mine p{border:0;border-radius:17px 5px 17px 17px;background:var(--teal);color:#fff}.group-message time{display:block;margin:4px 5px 0;color:var(--muted);font-size:.56rem}.group-message.mine time{text-align:right}
 .group-chat-compose{display:grid;grid-template-columns:1fr auto;align-items:end;gap:9px;padding:11px;background:var(--surface);border-top:1px solid var(--line);padding-bottom:max(11px,var(--safe-bottom))}.group-chat-compose textarea{min-height:44px;max-height:110px;padding:12px 14px;border:1px solid var(--line);border-radius:16px;background:var(--field);color:var(--ink);line-height:1.4}.group-chat-compose button{width:44px;height:44px;border-radius:15px;background:var(--teal);color:#fff;display:grid;place-content:center}.group-chat-compose svg{width:19px}.group-chat-error{margin:0;padding:8px 14px;background:#fff1ef;color:#b74438;font-size:.72rem;font-weight:800}
 @media(max-width:420px){.bottom-nav{padding-left:2px;padding-right:2px}.bottom-nav button{font-size:.53rem}.bottom-nav svg{width:19px}.group-chat-list{max-height:calc(100dvh - 315px)}}
+
+
+/* iOS/PWA readable text and invitation handoff */
+:root{--muted:#52636e;color-scheme:light}
+:root[data-theme="dark"]{--muted:#c4d1d6;color-scheme:dark}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body,button,input,textarea,select{color:var(--text);-webkit-font-smoothing:antialiased}
+button:disabled,input:disabled,textarea:disabled{opacity:.72}
+::placeholder{color:#657782;opacity:1}
+.invite-browser-gate{min-height:100dvh;display:grid;place-items:center;padding:24px;background:linear-gradient(155deg,#e7faf7 0%,#f4f8fb 48%,#eaf0ff 100%);color:#18232c}
+.invite-browser-card{width:min(440px,100%);padding:30px 24px;border:1px solid #d7e4e8;border-radius:28px;background:#fff;box-shadow:0 22px 60px rgba(20,54,68,.18);text-align:center;color:#18232c}
+.invite-browser-logo{width:68px;height:68px;margin:0 auto 18px;border-radius:22px;display:grid;place-items:center;background:#0e9e9a;color:#fff;font-size:1.2rem;font-weight:950}
+.invite-browser-card>small{color:#087d7a;font-weight:900}
+.invite-browser-card h1{margin:10px 0 12px;color:#18232c;font-size:1.65rem;line-height:1.3}
+.invite-browser-card p{margin:0 auto 20px;color:#52636e;line-height:1.65;font-weight:650}
+.invite-browser-card>button{width:100%;min-height:52px;border-radius:16px;background:#0e9e9a;color:#fff;font-size:1rem;font-weight:950}
+.ios-invite-help{margin-top:16px;padding:14px;border-radius:15px;background:#edf5f7;color:#263842;text-align:left}
+.ios-invite-help strong,.ios-invite-help span{display:block}.ios-invite-help span{margin-top:5px;line-height:1.55;font-size:.82rem}
+@media(prefers-color-scheme:dark){
+  :root[data-theme="system"]{--muted:#c4d1d6;color-scheme:dark}
+  :root[data-theme="system"] body,:root[data-theme="system"] .app-shell,:root[data-theme="system"] .onboarding{background:#10171c;color:#edf7f7}
+  :root[data-theme="system"] .card,:root[data-theme="system"] .dialog,:root[data-theme="system"] .bottom-sheet,:root[data-theme="system"] .topbar,:root[data-theme="system"] .bottom-nav,:root[data-theme="system"] .settings-list>button,:root[data-theme="system"] .group-list>button,:root[data-theme="system"] .note-card{background:#172127;color:#edf7f7}
+  :root[data-theme="system"] input,:root[data-theme="system"] textarea,:root[data-theme="system"] select,:root[data-theme="system"] .date-box,:root[data-theme="system"] .response-buttons button{background:#111b20;color:#edf7f7;border-color:#40545e}
+  :root[data-theme="system"] ::placeholder{color:#b4c4ca;opacity:1}
+}
