@@ -16,7 +16,7 @@ test("AI providers expose health and do not hide provider failures", async () =>
   assert.match(route, /export async function GET/);
   assert.match(route, /providers/);
   const runtime = await read("lib/runtime.ts");
-  assert.match(runtime, /gemini-2\.5-flash/);
+  assert.match(runtime, /gemini-3\.5-flash/);
   assert.match(runtime, /llama-3\.3-70b-versatile/);
   assert.match(runtime, /ai_config_v3/);
   assert.match(await read("app/api/configure-ai/route.ts"), /ai_setup_tokens_v3/);
@@ -25,6 +25,7 @@ test("AI providers expose health and do not hide provider failures", async () =>
 test("requested member, notice, invite, status and recommendation features exist", async () => {
   const appRoute = await read("app/api/app/route.ts");
   for (const action of ["setMemberRole", "kickMember", "postNotice", "markNoticesRead", "updatePreferences", "updateInterests"]) assert.match(appRoute, new RegExp(action));
+  for (const table of ["events_v3", "group_chat_messages_v3", "records_v3"]) assert.match(appRoute, new RegExp(`DELETE FROM ${table}`));
   assert.match(appRoute, /-4 hours/);
   assert.match(appRoute, /\[1, 7, 30, 0\]/);
   const page = await read("app/page.tsx");

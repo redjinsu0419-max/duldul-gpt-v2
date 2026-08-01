@@ -1,4 +1,4 @@
-import { database } from "../../../lib/runtime";
+import { bucket, database } from "../../../lib/runtime";
 import { sendGroupPush } from "../../../lib/push";
 
 function jsonError(message: string, status = 400) {
@@ -379,7 +379,14 @@ export async function POST(request: Request) {
         const count = await db.prepare("SELECT COUNT(*) AS count FROM group_members_v3 WHERE group_id=?")
           .bind(groupId).first<{ count: number }>();
         if (Number(count?.count ?? 0) > 1) return jsonError("모임장은 운영자에게 권한을 넘긴 뒤 나갈 수 있어요.");
+        const photoObjects = await db.prepare("SELECT object_key FROM records_v3 WHERE group_id=? AND object_key IS NOT NULL").bind(groupId).all<{ object_key: string }>();
+        await Promise.all((photoObjects.results || []).map((item) => bucket().delete(item.object_key).catch(() => undefined)));
         await db.batch([
+          db.prepare("DELETE FROM event_responses_v3 WHERE event_id IN (SELECT id FROM events_v3 WHERE group_id=?)").bind(groupId),
+          db.prepare("DELETE FROM events_v3 WHERE group_id=?").bind(groupId),
+          db.prepare("DELETE FROM group_notes_v3 WHERE group_id=?").bind(groupId),
+          db.prepare("DELETE FROM group_chat_messages_v3 WHERE group_id=?").bind(groupId),
+          db.prepare("DELETE FROM records_v3 WHERE group_id=?").bind(groupId),
           db.prepare("DELETE FROM group_invites_v3 WHERE group_id=?").bind(groupId),
           db.prepare("DELETE FROM group_notices_v3 WHERE group_id=?").bind(groupId),
           db.prepare("DELETE FROM notice_reads_v3 WHERE group_id=?").bind(groupId),

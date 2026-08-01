@@ -32,7 +32,7 @@ export function runtimeSecrets() {
     gemini: runtime.__DULDUL_GEMINI_API_KEY__?.trim() || "",
     groq: runtime.__DULDUL_GROQ_API_KEY__?.trim() || "",
     openRouter: runtime.__DULDUL_OPENROUTER_API_KEY__?.trim() || "",
-    geminiModel: runtime.__DULDUL_GEMINI_MODEL__?.trim() || "gemini-2.5-flash",
+    geminiModel: runtime.__DULDUL_GEMINI_MODEL__?.trim() || "gemini-3.5-flash",
     llamaModel: runtime.__DULDUL_LLAMA_MODEL__?.trim() || "llama-3.3-70b-versatile",
     vapidPublicKey: runtime.__DULDUL_VAPID_PUBLIC_KEY__?.trim() || "",
     vapidPrivateKey: runtime.__DULDUL_VAPID_PRIVATE_KEY__?.trim() || "",
