@@ -37,7 +37,7 @@ type RecordItem = {
   id: string; group_id: string; user_id: string; type: "text" | "photo"; title: string; body: string;
   content_type?: string; created_at: string; display_name: string; avatar_emoji: string;
 };
-type ChatMessage = { id: string; role: "user" | "gemini" | "llama" | "consensus"; text: string; pending?: boolean };
+type ChatMessage = { id: string; role: "user" | "llama"; text: string; pending?: boolean };
 type GroupChatMessage = { id: number; group_id: string; user_id: string; body: string; created_at: string; display_name: string; avatar_emoji: string };
 type Recommendation = {
   id: string; name: string; category: string; address: string; distanceKm: number | null;
@@ -484,7 +484,7 @@ export default function DuldulApp() {
         }} />}
       {tab === "calendar" && activeGroup && <CalendarView group={activeGroup} user={user} feed={feed} onRespond={respond} onCreate={() => setEventOpen(true)} />}
       {tab === "chat" && activeGroup && <GroupChatView group={activeGroup} user={user} />}
-      {tab === "ai" && activeGroup && <TwinAiView group={activeGroup} user={user} />}
+      {tab === "ai" && activeGroup && <GroqAiView group={activeGroup} user={user} />}
       {tab === "records" && activeGroup && <RecordsView records={records} user={user} onAdd={() => setRecordOpen(true)} onDelete={async (id) => {
         try {
           const params = new URLSearchParams({ id, userId: user.id });
@@ -635,35 +635,34 @@ function GroupChatView({ group, user }: { group: Group; user: User }) {
   </div>;
 }
 
-function TwinAiView({ group, user }: { group: Group; user: User }) {
+function GroqAiView({ group, user }: { group: Group; user: User }) {
   const storageKey = `duldul-ai-chat-${group.id}`; const [messages, setMessages] = useState<ChatMessage[]>([]); const [input, setInput] = useState(""); const [busy, setBusy] = useState(false);
-  const [health, setHealth] = useState<{ gemini?: { connected: boolean; model: string }; llama?: { connected: boolean; model: string; provider: string } }>({});
+  const [health, setHealth] = useState<{ llama?: { connected: boolean; model: string; provider: string } }>({});
   const bottom = useRef<HTMLDivElement | null>(null);
-  useEffect(() => { try { setMessages(JSON.parse(localStorage.getItem(storageKey) || "[]")); } catch { setMessages([]); } void requestJson<typeof health>("/api/ai-duo").then(setHealth).catch(() => setHealth({})); }, [storageKey]);
+  useEffect(() => { try { const saved = JSON.parse(localStorage.getItem(storageKey) || "[]") as ChatMessage[]; setMessages(saved.filter((item) => item.role === "user" || item.role === "llama")); } catch { setMessages([]); } void requestJson<typeof health>("/api/ai-duo").then(setHealth).catch(() => setHealth({})); }, [storageKey]);
   useEffect(() => { bottom.current?.scrollIntoView({ behavior: "smooth" }); }, [messages]);
   function keep(next: ChatMessage[]) { const trimmed = next.slice(-60); setMessages(trimmed); localStorage.setItem(storageKey, JSON.stringify(trimmed)); }
   function animate(id: string, fullText: string, role: ChatMessage["role"], startDelay = 0) {
     window.setTimeout(() => { let index = 0; const timer = window.setInterval(() => { index = Math.min(fullText.length, index + Math.max(1, Math.ceil(fullText.length / 90))); setMessages((current) => { const next = current.map((message) => message.id === id ? { ...message, role, text: fullText.slice(0, index), pending: index < fullText.length } : message); localStorage.setItem(storageKey, JSON.stringify(next.slice(-60))); return next; }); if (index >= fullText.length) window.clearInterval(timer); }, 28); }, startDelay);
   }
   async function ask(text: string) {
-    const clean = text.trim(); if (!clean || busy) return; const stamp = Date.now(); const userMessage: ChatMessage = { id: `u-${stamp}`, role: "user", text: clean }; const geminiId = `g-${stamp}`; const llamaId = `l-${stamp}`;
-    keep([...messages, userMessage, { id: geminiId, role: "gemini", text: "", pending: true }, { id: llamaId, role: "llama", text: "", pending: true }]); setInput(""); setBusy(true);
+    const clean = text.trim(); if (!clean || busy) return; const stamp = Date.now(); const userMessage: ChatMessage = { id: `u-${stamp}`, role: "user", text: clean }; const llamaId = `l-${stamp}`;
+    keep([...messages, userMessage, { id: llamaId, role: "llama", text: "", pending: true }]); setInput(""); setBusy(true);
     try {
-      const history = messages.filter((message) => message.role === "user" || message.role === "consensus").slice(-8).map((message) => ({ role: message.role === "user" ? "user" : "assistant", text: message.text }));
-      const data = await requestJson<{ gemini: string; llama: string; consensus: string; providers: { gemini: { ok: boolean }; llama: { ok: boolean } } }>("/api/ai-duo", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: clean, userName: user.display_name, groupName: group.name, history }) });
-      animate(geminiId, data.gemini, "gemini"); animate(llamaId, data.llama, "llama", 90); const duration = Math.max(data.gemini.length, data.llama.length) * 30 + 800;
-      window.setTimeout(() => setMessages((current) => { const combined = [...current, { id: `c-${stamp}`, role: "consensus" as const, text: data.consensus }]; localStorage.setItem(storageKey, JSON.stringify(combined.slice(-60))); return combined; }), Math.min(8500, duration));
-      setHealth((current) => ({ ...current, gemini: { connected: data.providers.gemini.ok, model: current.gemini?.model || "" }, llama: { connected: data.providers.llama.ok, model: current.llama?.model || "", provider: current.llama?.provider || "" } }));
+      const history = messages.slice(-8).map((message) => ({ role: message.role === "user" ? "user" : "assistant", text: message.text }));
+      const data = await requestJson<{ reply: string; provider: { ok: boolean; model: string; name: string } }>("/api/ai-duo", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: clean, userName: user.display_name, groupName: group.name, history }) });
+      animate(llamaId, data.reply, "llama");
+      setHealth({ llama: { connected: data.provider.ok, model: data.provider.model, provider: data.provider.name } });
     } catch (error) {
       const message = error instanceof Error ? error.message : "AI 연결이 잠시 불안해요.";
       setMessages((current) => {
-        const next = current.map((item) => item.id === geminiId || item.id === llamaId ? { ...item, text: message, pending: false } : item);
+        const next = current.map((item) => item.id === llamaId ? { ...item, text: message, pending: false } : item);
         localStorage.setItem(storageKey, JSON.stringify(next.slice(-60)));
         return next;
       });
     } finally { setBusy(false); }
   }
-  return <div className="page ai-page"><header className="page-heading"><div><small>{group.name}</small><h1>쌍둥이 AI 대화방</h1><p>Gemini와 Llama가 동시에 생각하고 답해요.</p></div><button className="round-action" onClick={() => keep([])} aria-label="대화 지우기"><Trash2 /></button></header><div className="provider-status"><span className={health.gemini?.connected ? "ok" : "bad"}>Gemini {health.gemini?.connected ? "연결됨" : "확인 필요"}</span><span className={health.llama?.connected ? "ok" : "bad"}>Llama {health.llama?.connected ? "연결됨" : "확인 필요"}</span></div><div className="ai-chatroom">{!messages.length && <section className="ai-welcome card"><div><Sparkles /></div><h2>둘에게 한 번에 물어보세요.</h2><p>여행, 맛집, 카페, 축제, 일정과 사진 이야기를 두 관점으로 정리해 드려요.</p><div>{["이번 주말 모임 장소 추천해줘", "6명이 갈 맛집 골라줘", "사진 내용을 함께 정리해줘"].map((item) => <button key={item} onClick={() => void ask(item)}>{item}</button>)}</div></section>}{messages.map((message) => { if (message.role === "user") return <article className="chat-user" key={message.id}><p>{message.text}</p><small>{user.display_name}</small></article>; if (message.role === "consensus") return <article className="consensus-card card" key={message.id}><strong><UsersRound /> 둘둘 함께 정리</strong><p>{message.text}</p></article>; return <article className={`ai-answer ${message.role}`} key={message.id}><header><span>{message.role === "gemini" ? "✦" : "L"}</span><strong>{message.role === "gemini" ? "Gemini" : "Llama"}</strong>{message.pending && <i><b /><b /><b /></i>}</header><p>{message.text || "답변을 준비하고 있어요…"}<span className={message.pending ? "typing-caret" : ""} /></p></article>; })}<div ref={bottom} /></div><form className="ai-composer" onSubmit={(event) => { event.preventDefault(); void ask(input); }}><textarea value={input} onChange={(event) => setInput(event.target.value)} placeholder="둘에게 물어볼 내용을 입력하세요…" rows={1} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void ask(input); } }} /><button disabled={busy || !input.trim()} aria-label="보내기">{busy ? <LoaderCircle className="spin" /> : <Send />}</button></form></div>;
+  return <div className="page ai-page"><header className="page-heading"><div><small>{group.name}</small><h1>둘둘 AI 대화방</h1><p>Groq로 빠르게 답하는 Llama AI예요.</p></div><button className="round-action" onClick={() => keep([])} aria-label="대화 지우기"><Trash2 /></button></header><div className="provider-status"><span className={health.llama?.connected ? "ok" : "bad"}>Groq · Llama {health.llama?.connected ? "연결됨" : "확인 필요"}</span></div><div className="ai-chatroom">{!messages.length && <section className="ai-welcome card"><div><Sparkles /></div><h2>둘둘 AI에게 물어보세요.</h2><p>여행, 맛집, 카페, 축제, 일정과 사진 이야기를 빠르고 친절하게 정리해 드려요.</p><div>{["이번 주말 모임 장소 추천해줘", "6명이 갈 맛집 골라줘", "사진 내용을 함께 정리해줘"].map((item) => <button key={item} onClick={() => void ask(item)}>{item}</button>)}</div></section>}{messages.map((message) => message.role === "user" ? <article className="chat-user" key={message.id}><p>{message.text}</p><small>{user.display_name}</small></article> : <article className="ai-answer llama" key={message.id}><header><span>L</span><strong>둘둘 AI</strong>{message.pending && <i><b /><b /><b /></i>}</header><p>{message.text || "답변을 준비하고 있어요…"}<span className={message.pending ? "typing-caret" : ""} /></p></article>)}<div ref={bottom} /></div><form className="ai-composer" onSubmit={(event) => { event.preventDefault(); void ask(input); }}><textarea value={input} onChange={(event) => setInput(event.target.value)} placeholder="둘둘 AI에게 물어볼 내용을 입력하세요…" rows={1} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void ask(input); } }} /><button disabled={busy || !input.trim()} aria-label="보내기">{busy ? <LoaderCircle className="spin" /> : <Send />}</button></form></div>;
 }
 
 

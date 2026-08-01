@@ -11,12 +11,16 @@ test("development host and secret bindings are configured", async () => {
   for (const key of ["GEMINI_API_KEY", "GROQ_API_KEY", "TMAP_APP_KEY", "KAKAO_REST_API_KEY"]) assert.match(worker, new RegExp(key));
 });
 
-test("AI providers expose health and do not hide provider failures", async () => {
+test("Groq Llama is the single visible AI provider", async () => {
   const route = await read("app/api/ai-duo/route.ts");
   assert.match(route, /export async function GET/);
-  assert.match(route, /providers/);
+  assert.match(route, /askLlama/);
+  assert.match(route, /Groq/);
+  assert.doesNotMatch(route, /askGemini|Gemini/);
+  const page = await read("app/page.tsx");
+  assert.match(page, /둘둘 AI 대화방/);
+  assert.doesNotMatch(page, /Gemini/);
   const runtime = await read("lib/runtime.ts");
-  assert.match(runtime, /gemini-3\.6-flash/);
   assert.match(runtime, /llama-3\.3-70b-versatile/);
   assert.match(runtime, /ai_config_v3/);
   assert.match(await read("app/api/configure-ai/route.ts"), /ai_setup_tokens_v3/);
