@@ -399,6 +399,17 @@ export async function POST(request: Request) {
       return Response.json(await loadApp(userId));
     }
 
+    if (action === "deleteProfile") {
+      const memberships = await db.prepare("SELECT COUNT(*) AS count FROM group_members_v3 WHERE user_id=?")
+        .bind(userId).first<{ count: number }>();
+      if (Number(memberships?.count ?? 0) > 0) return jsonError("가입한 모임에서 먼저 나가 주세요.");
+      await db.batch([
+        db.prepare("DELETE FROM push_subscriptions_v3 WHERE user_id=?").bind(userId),
+        db.prepare("DELETE FROM users_v3 WHERE id=?").bind(userId),
+      ]);
+      return Response.json({ ok: true });
+    }
+
     return jsonError("지원하지 않는 요청이에요.");
   } catch (error) {
     return jsonError(error instanceof Error ? error.message : "요청을 처리하지 못했어요.", 500);
