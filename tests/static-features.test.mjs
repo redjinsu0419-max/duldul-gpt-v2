@@ -18,6 +18,8 @@ test("AI providers expose health and do not hide provider failures", async () =>
   const runtime = await read("lib/runtime.ts");
   assert.match(runtime, /gemini-3\.6-flash/);
   assert.match(runtime, /llama-3\.3-70b-versatile/);
+  assert.match(runtime, /ai_config_v3/);
+  assert.match(await read("app/api/configure-ai/route.ts"), /ai_setup_tokens_v3/);
 });
 
 test("requested member, notice, invite, status and recommendation features exist", async () => {
@@ -28,6 +30,8 @@ test("requested member, notice, invite, status and recommendation features exist
   const page = await read("app/page.tsx");
   for (const component of ["AdminModal", "NotificationModal", "AppEnvironmentModal", "InviteOptionsModal", "ResponseSummary"]) assert.match(page, new RegExp(component));
   assert.match(await read("app/api/recommendations/route.ts"), /apis\.openapi\.sk\.com\/tmap\/pois/);
+  assert.match(await read("app/api/recommendations/route.ts"), /openapi\.naver\.com\/v1\/search\/local\.json/);
+  assert.match(await read("app/api/recommendations/route.ts"), /haversine\(lat, lon, poi\.lat, poi\.lon\) <= 100/);
 });
 
 

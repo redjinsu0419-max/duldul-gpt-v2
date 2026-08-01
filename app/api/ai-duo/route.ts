@@ -1,13 +1,13 @@
 import { askGemini } from "../../../lib/gemini";
 import { askLlama } from "../../../lib/llama";
-import { runtimeSecrets } from "../../../lib/runtime";
+import { aiSecrets } from "../../../lib/runtime";
 
 function clean(value: unknown, max = 2600) {
   return String(value ?? "").trim().slice(0, max);
 }
 
 export async function GET() {
-  const secrets = runtimeSecrets();
+  const secrets = await aiSecrets();
   return Response.json({
     gemini: { connected: Boolean(secrets.gemini), model: secrets.geminiModel },
     llama: { connected: Boolean(secrets.groq || secrets.openRouter), model: secrets.llamaModel, provider: secrets.groq ? "Groq" : secrets.openRouter ? "OpenRouter" : "" },

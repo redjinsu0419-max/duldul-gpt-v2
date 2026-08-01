@@ -1,4 +1,4 @@
-import { runtimeSecrets } from "./runtime";
+import { aiSecrets } from "./runtime";
 import type { AiProviderResult } from "./gemini";
 
 type HistoryItem = { role?: string; text?: string };
@@ -17,7 +17,7 @@ export async function askLlama(input: {
   groupName?: string;
   history?: HistoryItem[];
 }): Promise<AiProviderResult> {
-  const secrets = runtimeSecrets();
+  const secrets = await aiSecrets();
   const useGroq = Boolean(secrets.groq);
   const key = useGroq ? secrets.groq : secrets.openRouter;
   const model = useGroq ? secrets.llamaModel : (secrets.llamaModel.includes("/") ? secrets.llamaModel : "meta-llama/llama-3.3-70b-instruct:free");

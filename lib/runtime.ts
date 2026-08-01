@@ -9,6 +9,8 @@ type Runtime = typeof globalThis & {
   __DULDUL_LLAMA_MODEL__?: string;
   __DULDUL_VAPID_PUBLIC_KEY__?: string;
   __DULDUL_VAPID_PRIVATE_KEY__?: string;
+  __DULDUL_NAVER_CLIENT_ID__?: string;
+  __DULDUL_NAVER_CLIENT_SECRET__?: string;
 };
 
 export function database() {
@@ -34,5 +36,27 @@ export function runtimeSecrets() {
     llamaModel: runtime.__DULDUL_LLAMA_MODEL__?.trim() || "llama-3.3-70b-versatile",
     vapidPublicKey: runtime.__DULDUL_VAPID_PUBLIC_KEY__?.trim() || "",
     vapidPrivateKey: runtime.__DULDUL_VAPID_PRIVATE_KEY__?.trim() || "",
+    naverClientId: runtime.__DULDUL_NAVER_CLIENT_ID__?.trim() || "",
+    naverClientSecret: runtime.__DULDUL_NAVER_CLIENT_SECRET__?.trim() || "",
   };
 }
+
+export async function appSecrets() {
+  const configured = runtimeSecrets();
+  try {
+    const stored = await database().prepare("SELECT gemini_api_key,groq_api_key,naver_client_id,naver_client_secret FROM ai_config_v3 WHERE id=1").first<{
+      gemini_api_key: string; groq_api_key: string; naver_client_id: string; naver_client_secret: string;
+    }>();
+    return {
+      ...configured,
+      gemini: configured.gemini || stored?.gemini_api_key?.trim() || "",
+      groq: configured.groq || stored?.groq_api_key?.trim() || "",
+      naverClientId: configured.naverClientId || stored?.naver_client_id?.trim() || "",
+      naverClientSecret: configured.naverClientSecret || stored?.naver_client_secret?.trim() || "",
+    };
+  } catch {
+    return configured;
+  }
+}
+
+export const aiSecrets = appSecrets;

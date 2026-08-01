@@ -1,12 +1,14 @@
-import { database, runtimeSecrets } from "../../../lib/runtime";
+import { appSecrets, database } from "../../../lib/runtime";
 
-type Poi = { name: string; lat: number; lon: number; address: string; category: string; tel?: string };
+type Poi = { name: string; lat: number; lon: number; address: string; category: string; tel?: string; imageUrl?: string };
 type Recommendation = {
   id: string; name: string; category: string; address: string; distanceKm: number | null;
   durationMin: number | null; weather: string; temperature: number | null; mapUrl: string; source: string;
+  imageUrl: string | null;
 };
 
 function clean(value: unknown, max = 100) { return String(value ?? "").trim().slice(0, max); }
+function plain(value: unknown, max = 100) { return clean(value, max).replace(/<[^>]*>/g, "").replaceAll("&amp;", "&"); }
 function bad(message: string, status = 400) { return Response.json({ error: message }, { status }); }
 function haversine(lat1: number, lon1: number, lat2: number, lon2: number) {
   const toRad = (value: number) => value * Math.PI / 180;
@@ -40,7 +42,7 @@ async function searchTmap(keyword: string, lat: number, lon: number, key: string
   const url = new URL("https://apis.openapi.sk.com/tmap/pois");
   url.search = new URLSearchParams({
     version: "1", searchKeyword: keyword, searchType: "all", page: "1", count: "8",
-    resCoordType: "WGS84GEO", reqCoordType: "WGS84GEO", centerLat: String(lat), centerLon: String(lon), radius: "30",
+    resCoordType: "WGS84GEO", reqCoordType: "WGS84GEO", centerLat: String(lat), centerLon: String(lon), radius: "100",
   }).toString();
   const response = await fetch(url, { headers: { Accept: "application/json", appKey: key }, signal: AbortSignal.timeout(12000) });
   if (!response.ok) return [] as Poi[];
@@ -48,6 +50,30 @@ async function searchTmap(keyword: string, lat: number, lon: number, key: string
   const value = data?.searchPoiInfo?.pois?.poi;
   const rows = Array.isArray(value) ? value : value ? [value] : [];
   return rows.map((item: any) => parsePoi(item, keyword)).filter(Boolean) as Poi[];
+}
+async function naverImage(query: string, clientId: string, clientSecret: string) {
+  try {
+    const url = new URL("https://openapi.naver.com/v1/search/image");
+    url.search = new URLSearchParams({ query, display: "1", sort: "sim", filter: "large" }).toString();
+    const response = await fetch(url, { headers: { "X-Naver-Client-Id": clientId, "X-Naver-Client-Secret": clientSecret }, signal: AbortSignal.timeout(10000) });
+    if (!response.ok) return "";
+    const data = await response.json() as any;
+    return clean(data?.items?.[0]?.thumbnail || data?.items?.[0]?.link, 1000);
+  } catch { return ""; }
+}
+async function searchNaver(keyword: string, homeAddress: string, clientId: string, clientSecret: string) {
+  const url = new URL("https://openapi.naver.com/v1/search/local.json");
+  url.search = new URLSearchParams({ query: `${homeAddress} ${keyword}`.trim(), display: "5", sort: "random" }).toString();
+  const response = await fetch(url, { headers: { "X-Naver-Client-Id": clientId, "X-Naver-Client-Secret": clientSecret }, signal: AbortSignal.timeout(12000) });
+  if (!response.ok) return [] as Poi[];
+  const data = await response.json() as any;
+  const items = Array.isArray(data?.items) ? data.items : [];
+  return Promise.all(items.map(async (item: any) => {
+    const lon = Number(item?.mapx) / 10000000; const lat = Number(item?.mapy) / 10000000;
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+    const name = plain(item?.title, 80);
+    return { name, lat, lon, address: plain(item?.roadAddress || item?.address, 180), category: plain(item?.category || keyword, 50), tel: clean(item?.telephone, 30), imageUrl: await naverImage(`${name} ${plain(item?.roadAddress || item?.address, 80)}`, clientId, clientSecret) } satisfies Poi;
+  })).then((rows) => rows.filter(Boolean) as Poi[]);
 }
 async function routeInfo(startLat: number, startLon: number, poi: Poi, key: string) {
   if (!key) return null;
@@ -86,6 +112,7 @@ function fallback(interests: string[], lat: number, lon: number, weather: string
     id: `fallback-${index}`, name: `${interest} 주변 인기 장소 찾기`, category: interest, address: "지도를 열어 가까운 장소를 확인하세요.",
     distanceKm: null, durationMin: null, weather, temperature,
     mapUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(interest)}&query_place_id=`, source: "주변 검색",
+    imageUrl: null,
   }));
 }
 
@@ -107,13 +134,16 @@ export async function GET(request: Request) {
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
       return Response.json({ needsLocation: true, interests, recommendations: [] });
     }
-    const secrets = runtimeSecrets();
+    const secrets = await appSecrets();
     const homeWeather = await weatherAt(lat, lon);
-    if (!secrets.tmap) return Response.json({ needsLocation: false, interests, recommendations: fallback(interests, lat, lon, homeWeather.weather, homeWeather.temperature), warning: "TMAP_APP_KEY가 연결되지 않아 지도 검색으로 대신 표시했어요." });
-    const searches = await Promise.all(interests.map((interest) => searchTmap(interest, lat, lon, secrets.tmap).catch(() => [])));
+    const useNaver = Boolean(secrets.naverClientId && secrets.naverClientSecret);
+    if (!useNaver && !secrets.tmap) return Response.json({ needsLocation: false, interests, recommendations: fallback(interests, lat, lon, homeWeather.weather, homeWeather.temperature), warning: "네이버 검색 키가 연결되지 않아 지도 검색으로 대신 표시했어요." });
+    const searches = await Promise.all(interests.map((interest) => useNaver
+      ? searchNaver(interest, String(user?.home_address || ""), secrets.naverClientId, secrets.naverClientSecret).catch(() => [])
+      : searchTmap(interest, lat, lon, secrets.tmap).catch(() => [])));
     const unique = new Map<string, Poi>();
     searches.forEach((items) => items.forEach((poi) => { const key = `${poi.name}-${poi.lat.toFixed(5)}-${poi.lon.toFixed(5)}`; if (!unique.has(key)) unique.set(key, poi); }));
-    const nearest = [...unique.values()].sort((a, b) => haversine(lat, lon, a.lat, a.lon) - haversine(lat, lon, b.lat, b.lon)).slice(0, 4);
+    const nearest = [...unique.values()].filter((poi) => haversine(lat, lon, poi.lat, poi.lon) <= 100).sort((a, b) => haversine(lat, lon, a.lat, a.lon) - haversine(lat, lon, b.lat, b.lon)).slice(0, 4);
     if (!nearest.length) return Response.json({ needsLocation: false, interests, recommendations: fallback(interests, lat, lon, homeWeather.weather, homeWeather.temperature), warning: "주변 장소 검색 결과가 없어 지도 검색으로 표시했어요." });
     const recommendations = await Promise.all(nearest.map(async (poi, index) => {
       const straight = haversine(lat, lon, poi.lat, poi.lon);
@@ -123,7 +153,8 @@ export async function GET(request: Request) {
       return {
         id: `poi-${index}-${poi.lat}-${poi.lon}`, name: poi.name || "추천 장소", category: poi.category,
         address: poi.address || "주소 정보 없음", distanceKm, durationMin, weather: weather.weather,
-        temperature: weather.temperature, mapUrl: `https://www.google.com/maps/search/?api=1&query=${poi.lat},${poi.lon}`, source: "TMAP",
+        temperature: weather.temperature, mapUrl: useNaver ? `https://map.naver.com/p/search/${encodeURIComponent(poi.name)}` : `https://www.google.com/maps/search/?api=1&query=${poi.lat},${poi.lon}`,
+        source: useNaver ? "NAVER" : "TMAP", imageUrl: poi.imageUrl || null,
       } satisfies Recommendation;
     }));
     return Response.json({ needsLocation: false, interests, recommendations });
@@ -139,7 +170,7 @@ export async function POST(request: Request) {
     if (!userId || !groupId || !address) return bad("주소를 입력해 주세요.");
     const allowed = await database().prepare("SELECT 1 AS ok FROM group_members_v3 WHERE group_id=? AND user_id=?").bind(groupId, userId).first();
     if (!allowed) return bad("모임을 확인해 주세요.", 403);
-    const key = runtimeSecrets().tmap;
+    const key = (await appSecrets()).tmap;
     if (!key) return bad("주소 검색을 위해 TMAP_APP_KEY를 연결해 주세요.", 503);
     const url = new URL("https://apis.openapi.sk.com/tmap/pois");
     url.search = new URLSearchParams({ version: "1", searchKeyword: address, searchType: "all", page: "1", count: "5", resCoordType: "WGS84GEO", reqCoordType: "WGS84GEO" }).toString();

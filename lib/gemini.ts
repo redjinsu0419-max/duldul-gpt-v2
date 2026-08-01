@@ -1,4 +1,4 @@
-import { runtimeSecrets } from "./runtime";
+import { aiSecrets } from "./runtime";
 
 type HistoryItem = { role?: string; text?: string };
 export type AiProviderResult = { ok: boolean; text: string; error: string; model: string };
@@ -19,7 +19,7 @@ export async function askGemini(input: {
   context?: string;
   synthesis?: boolean;
 }): Promise<AiProviderResult> {
-  const { gemini: key, geminiModel: model } = runtimeSecrets();
+  const { gemini: key, geminiModel: model } = await aiSecrets();
   if (!key) return { ok: false, text: "", error: "GEMINI_API_KEY가 연결되지 않았어요.", model };
   const history = (input.history ?? []).slice(-8).flatMap((item) => {
     const text = String(item.text ?? "").trim().slice(0, 900);
