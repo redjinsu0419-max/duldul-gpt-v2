@@ -55,6 +55,9 @@ test("stable install, update, multi-group invite and real push are wired", async
   assert.match(serviceWorker, /SKIP_WAITING/);
   const pushRoute = await read("app/api/push/route.ts");
   assert.match(pushRoute, /savePushSubscription/);
+  const push = await read("lib/push.ts");
+  assert.match(push, /generateVAPIDKeys/);
+  assert.match(push, /push_config_v3/);
   const appRoute = await read("app/api/app/route.ts");
   assert.match(appRoute, /sendGroupPush/);
 });
