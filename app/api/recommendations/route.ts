@@ -183,7 +183,9 @@ export async function GET(request: Request) {
       db.prepare("SELECT home_address,home_lat,home_lon FROM users_v3 WHERE id=?").bind(userId).first<any>(),
       db.prepare("SELECT interests FROM groups_v3 WHERE id=?").bind(groupId).first<any>(),
     ]);
-    const lat = Number(user?.home_lat); const lon = Number(user?.home_lon);
+    const rawLat = user?.home_lat; const rawLon = user?.home_lon;
+    const lat = rawLat === null || rawLat === undefined || rawLat === "" ? Number.NaN : Number(rawLat);
+    const lon = rawLon === null || rawLon === undefined || rawLon === "" ? Number.NaN : Number(rawLon);
     let interests: string[] = ["레저", "커피", "식사", "핫플"];
     try { const parsed = JSON.parse(String(group?.interests || "[]")); if (Array.isArray(parsed) && parsed.length) interests = parsed.slice(0, 4); } catch { /* defaults */ }
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) {

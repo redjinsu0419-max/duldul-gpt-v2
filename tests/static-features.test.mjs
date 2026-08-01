@@ -35,6 +35,7 @@ test("requested member, notice, invite, status and recommendation features exist
   assert.match(await read("app/api/recommendations/route.ts"), /openapi\.naver\.com\/v1\/search\/local\.json/);
   assert.match(await read("app/api/recommendations/route.ts"), /dapi\.kakao\.com\/v2\/local\/search\/keyword\.json/);
   assert.match(await read("app/api/recommendations/route.ts"), /dapi\.kakao\.com\/v2\/search\/image/);
+  assert.match(await read("app/api/recommendations/route.ts"), /rawLat === null/);
   assert.match(await read("app/api/recommendations/route.ts"), /haversine\(lat, lon, poi\.lat, poi\.lon\) <= 100/);
 });
 
