@@ -97,11 +97,12 @@ async function searchKakao(keyword: string, lat: number, lon: number, key: strin
     if (!Number.isFinite(itemLat) || !Number.isFinite(itemLon)) return null;
     const name = plain(item?.place_name, 80);
     const address = plain(item?.road_address_name || item?.address_name, 180);
+    const imageUrl = await kakaoImage(`${name} ${address}`, key) || await kakaoImage(`${keyword} ${address.split(" ").slice(0, 2).join(" ")}`, key);
     return {
       name, lat: itemLat, lon: itemLon, address,
       category: plain(item?.category_name || keyword, 60), tel: clean(item?.phone, 30),
-      imageUrl: await kakaoImage(`${name} ${address}`, key),
-      mapUrl: clean(item?.place_url, 1000) || `https://map.kakao.com/link/search/${encodeURIComponent(name)}`,
+      imageUrl,
+      mapUrl: clean(item?.place_url, 1000).replace(/^http:/, "https:") || `https://map.kakao.com/link/search/${encodeURIComponent(name)}`,
     } satisfies Poi;
   })).then((rows) => rows.filter(Boolean) as Poi[]);
 }
