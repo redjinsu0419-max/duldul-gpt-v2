@@ -19,6 +19,7 @@ interface Env {
   VAPID_PRIVATE_KEY?: string;
   NAVER_CLIENT_ID?: string;
   NAVER_CLIENT_SECRET?: string;
+  KAKAO_REST_API_KEY?: string;
   IMAGES: {
     input(stream: ReadableStream): {
       transform(options: Record<string, unknown>): {
@@ -49,6 +50,7 @@ const runtime = globalThis as typeof globalThis & {
   __DULDUL_VAPID_PRIVATE_KEY__?: string;
   __DULDUL_NAVER_CLIENT_ID__?: string;
   __DULDUL_NAVER_CLIENT_SECRET__?: string;
+  __DULDUL_KAKAO_REST_API_KEY__?: string;
 };
 
 // Image security config. SVG sources with .svg extension auto-skip the
@@ -74,6 +76,7 @@ const worker = {
     runtime.__DULDUL_VAPID_PRIVATE_KEY__ = env.VAPID_PRIVATE_KEY;
     runtime.__DULDUL_NAVER_CLIENT_ID__ = env.NAVER_CLIENT_ID;
     runtime.__DULDUL_NAVER_CLIENT_SECRET__ = env.NAVER_CLIENT_SECRET;
+    runtime.__DULDUL_KAKAO_REST_API_KEY__ = env.KAKAO_REST_API_KEY;
     const url = new URL(request.url);
 
     if (url.pathname === "/_vinext/image") {

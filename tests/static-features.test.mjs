@@ -8,7 +8,7 @@ test("development host and secret bindings are configured", async () => {
   const vite = await read("vite.config.ts");
   assert.match(vite, /allowedHosts:\s*true/);
   const worker = await read("worker/index.ts");
-  for (const key of ["GEMINI_API_KEY", "GROQ_API_KEY", "TMAP_APP_KEY"]) assert.match(worker, new RegExp(key));
+  for (const key of ["GEMINI_API_KEY", "GROQ_API_KEY", "TMAP_APP_KEY", "KAKAO_REST_API_KEY"]) assert.match(worker, new RegExp(key));
 });
 
 test("AI providers expose health and do not hide provider failures", async () => {
@@ -33,6 +33,8 @@ test("requested member, notice, invite, status and recommendation features exist
   for (const component of ["AdminModal", "NotificationModal", "AppEnvironmentModal", "InviteOptionsModal", "ResponseSummary"]) assert.match(page, new RegExp(component));
   assert.match(await read("app/api/recommendations/route.ts"), /apis\.openapi\.sk\.com\/tmap\/pois/);
   assert.match(await read("app/api/recommendations/route.ts"), /openapi\.naver\.com\/v1\/search\/local\.json/);
+  assert.match(await read("app/api/recommendations/route.ts"), /dapi\.kakao\.com\/v2\/local\/search\/keyword\.json/);
+  assert.match(await read("app/api/recommendations/route.ts"), /dapi\.kakao\.com\/v2\/search\/image/);
   assert.match(await read("app/api/recommendations/route.ts"), /haversine\(lat, lon, poi\.lat, poi\.lon\) <= 100/);
 });
 

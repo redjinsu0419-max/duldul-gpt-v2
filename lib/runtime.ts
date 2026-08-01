@@ -11,6 +11,7 @@ type Runtime = typeof globalThis & {
   __DULDUL_VAPID_PRIVATE_KEY__?: string;
   __DULDUL_NAVER_CLIENT_ID__?: string;
   __DULDUL_NAVER_CLIENT_SECRET__?: string;
+  __DULDUL_KAKAO_REST_API_KEY__?: string;
 };
 
 export function database() {
@@ -38,14 +39,15 @@ export function runtimeSecrets() {
     vapidPrivateKey: runtime.__DULDUL_VAPID_PRIVATE_KEY__?.trim() || "",
     naverClientId: runtime.__DULDUL_NAVER_CLIENT_ID__?.trim() || "",
     naverClientSecret: runtime.__DULDUL_NAVER_CLIENT_SECRET__?.trim() || "",
+    kakaoRestApiKey: runtime.__DULDUL_KAKAO_REST_API_KEY__?.trim() || "",
   };
 }
 
 export async function appSecrets() {
   const configured = runtimeSecrets();
   try {
-    const stored = await database().prepare("SELECT gemini_api_key,groq_api_key,naver_client_id,naver_client_secret FROM ai_config_v3 WHERE id=1").first<{
-      gemini_api_key: string; groq_api_key: string; naver_client_id: string; naver_client_secret: string;
+    const stored = await database().prepare("SELECT gemini_api_key,groq_api_key,naver_client_id,naver_client_secret,kakao_rest_api_key FROM ai_config_v3 WHERE id=1").first<{
+      gemini_api_key: string; groq_api_key: string; naver_client_id: string; naver_client_secret: string; kakao_rest_api_key: string;
     }>();
     return {
       ...configured,
@@ -53,6 +55,7 @@ export async function appSecrets() {
       groq: configured.groq || stored?.groq_api_key?.trim() || "",
       naverClientId: configured.naverClientId || stored?.naver_client_id?.trim() || "",
       naverClientSecret: configured.naverClientSecret || stored?.naver_client_secret?.trim() || "",
+      kakaoRestApiKey: configured.kakaoRestApiKey || stored?.kakao_rest_api_key?.trim() || "",
     };
   } catch {
     return configured;

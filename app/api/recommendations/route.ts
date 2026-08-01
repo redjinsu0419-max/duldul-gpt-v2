@@ -1,6 +1,6 @@
 import { appSecrets, database } from "../../../lib/runtime";
 
-type Poi = { name: string; lat: number; lon: number; address: string; category: string; tel?: string; imageUrl?: string };
+type Poi = { name: string; lat: number; lon: number; address: string; category: string; tel?: string; imageUrl?: string; mapUrl?: string };
 type Recommendation = {
   id: string; name: string; category: string; address: string; distanceKm: number | null;
   durationMin: number | null; weather: string; temperature: number | null; mapUrl: string; source: string;
@@ -75,6 +75,60 @@ async function searchNaver(keyword: string, homeAddress: string, clientId: strin
     return { name, lat, lon, address: plain(item?.roadAddress || item?.address, 180), category: plain(item?.category || keyword, 50), tel: clean(item?.telephone, 30), imageUrl: await naverImage(`${name} ${plain(item?.roadAddress || item?.address, 80)}`, clientId, clientSecret) } satisfies Poi;
   })).then((rows) => rows.filter(Boolean) as Poi[]);
 }
+async function kakaoImage(query: string, key: string) {
+  try {
+    const url = new URL("https://dapi.kakao.com/v2/search/image");
+    url.search = new URLSearchParams({ query, size: "1", sort: "accuracy" }).toString();
+    const response = await fetch(url, { headers: { Authorization: `KakaoAK ${key}` }, signal: AbortSignal.timeout(10000) });
+    if (!response.ok) return "";
+    const data = await response.json() as any;
+    return clean(data?.documents?.[0]?.thumbnail_url || data?.documents?.[0]?.image_url, 1000);
+  } catch { return ""; }
+}
+async function searchKakao(keyword: string, lat: number, lon: number, key: string) {
+  const url = new URL("https://dapi.kakao.com/v2/local/search/keyword.json");
+  url.search = new URLSearchParams({ query: keyword, x: String(lon), y: String(lat), sort: "distance", size: "15" }).toString();
+  const response = await fetch(url, { headers: { Authorization: `KakaoAK ${key}` }, signal: AbortSignal.timeout(12000) });
+  if (!response.ok) return [] as Poi[];
+  const data = await response.json() as any;
+  const items = Array.isArray(data?.documents) ? data.documents : [];
+  return Promise.all(items.slice(0, 8).map(async (item: any) => {
+    const itemLat = Number(item?.y); const itemLon = Number(item?.x);
+    if (!Number.isFinite(itemLat) || !Number.isFinite(itemLon)) return null;
+    const name = plain(item?.place_name, 80);
+    const address = plain(item?.road_address_name || item?.address_name, 180);
+    return {
+      name, lat: itemLat, lon: itemLon, address,
+      category: plain(item?.category_name || keyword, 60), tel: clean(item?.phone, 30),
+      imageUrl: await kakaoImage(`${name} ${address}`, key),
+      mapUrl: clean(item?.place_url, 1000) || `https://map.kakao.com/link/search/${encodeURIComponent(name)}`,
+    } satisfies Poi;
+  })).then((rows) => rows.filter(Boolean) as Poi[]);
+}
+async function geocodeKakao(address: string, key: string) {
+  const headers = { Authorization: `KakaoAK ${key}` };
+  const addressUrl = new URL("https://dapi.kakao.com/v2/local/search/address.json");
+  addressUrl.search = new URLSearchParams({ query: address, size: "5" }).toString();
+  let response = await fetch(addressUrl, { headers, signal: AbortSignal.timeout(12000) });
+  if (response.ok) {
+    const data = await response.json() as any;
+    const item = Array.isArray(data?.documents) ? data.documents[0] : null;
+    const lat = Number(item?.y); const lon = Number(item?.x);
+    if (item && Number.isFinite(lat) && Number.isFinite(lon)) {
+      return { address: plain(item?.road_address?.address_name || item?.address_name || address, 180), lat, lon };
+    }
+  }
+  const keywordUrl = new URL("https://dapi.kakao.com/v2/local/search/keyword.json");
+  keywordUrl.search = new URLSearchParams({ query: address, size: "5" }).toString();
+  response = await fetch(keywordUrl, { headers, signal: AbortSignal.timeout(12000) });
+  if (!response.ok) return null;
+  const data = await response.json() as any;
+  const item = Array.isArray(data?.documents) ? data.documents[0] : null;
+  const lat = Number(item?.y); const lon = Number(item?.x);
+  return item && Number.isFinite(lat) && Number.isFinite(lon)
+    ? { address: plain(item?.road_address_name || item?.address_name || address, 180), lat, lon }
+    : null;
+}
 async function routeInfo(startLat: number, startLon: number, poi: Poi, key: string) {
   if (!key) return null;
   try {
@@ -136,11 +190,14 @@ export async function GET(request: Request) {
     }
     const secrets = await appSecrets();
     const homeWeather = await weatherAt(lat, lon);
-    const useNaver = Boolean(secrets.naverClientId && secrets.naverClientSecret);
-    if (!useNaver && !secrets.tmap) return Response.json({ needsLocation: false, interests, recommendations: fallback(interests, lat, lon, homeWeather.weather, homeWeather.temperature), warning: "네이버 검색 키가 연결되지 않아 지도 검색으로 대신 표시했어요." });
-    const searches = await Promise.all(interests.map((interest) => useNaver
-      ? searchNaver(interest, String(user?.home_address || ""), secrets.naverClientId, secrets.naverClientSecret).catch(() => [])
-      : searchTmap(interest, lat, lon, secrets.tmap).catch(() => [])));
+    const useKakao = Boolean(secrets.kakaoRestApiKey);
+    const useNaver = !useKakao && Boolean(secrets.naverClientId && secrets.naverClientSecret);
+    if (!useKakao && !useNaver && !secrets.tmap) return Response.json({ needsLocation: false, interests, recommendations: fallback(interests, lat, lon, homeWeather.weather, homeWeather.temperature), warning: "장소 검색 키가 연결되지 않아 지도 검색으로 대신 표시했어요." });
+    const searches = await Promise.all(interests.map((interest) => useKakao
+      ? searchKakao(interest, lat, lon, secrets.kakaoRestApiKey).catch(() => [])
+      : useNaver
+        ? searchNaver(interest, String(user?.home_address || ""), secrets.naverClientId, secrets.naverClientSecret).catch(() => [])
+        : searchTmap(interest, lat, lon, secrets.tmap).catch(() => [])));
     const unique = new Map<string, Poi>();
     searches.forEach((items) => items.forEach((poi) => { const key = `${poi.name}-${poi.lat.toFixed(5)}-${poi.lon.toFixed(5)}`; if (!unique.has(key)) unique.set(key, poi); }));
     const nearest = [...unique.values()].filter((poi) => haversine(lat, lon, poi.lat, poi.lon) <= 100).sort((a, b) => haversine(lat, lon, a.lat, a.lon) - haversine(lat, lon, b.lat, b.lon)).slice(0, 4);
@@ -153,8 +210,9 @@ export async function GET(request: Request) {
       return {
         id: `poi-${index}-${poi.lat}-${poi.lon}`, name: poi.name || "추천 장소", category: poi.category,
         address: poi.address || "주소 정보 없음", distanceKm, durationMin, weather: weather.weather,
-        temperature: weather.temperature, mapUrl: useNaver ? `https://map.naver.com/p/search/${encodeURIComponent(poi.name)}` : `https://www.google.com/maps/search/?api=1&query=${poi.lat},${poi.lon}`,
-        source: useNaver ? "NAVER" : "TMAP", imageUrl: poi.imageUrl || null,
+        temperature: weather.temperature,
+        mapUrl: poi.mapUrl || (useKakao ? `https://map.kakao.com/link/search/${encodeURIComponent(poi.name)}` : useNaver ? `https://map.naver.com/p/search/${encodeURIComponent(poi.name)}` : `https://www.google.com/maps/search/?api=1&query=${poi.lat},${poi.lon}`),
+        source: useKakao ? "KAKAO" : useNaver ? "NAVER" : "TMAP", imageUrl: poi.imageUrl || null,
       } satisfies Recommendation;
     }));
     return Response.json({ needsLocation: false, interests, recommendations });
@@ -170,8 +228,14 @@ export async function POST(request: Request) {
     if (!userId || !groupId || !address) return bad("주소를 입력해 주세요.");
     const allowed = await database().prepare("SELECT 1 AS ok FROM group_members_v3 WHERE group_id=? AND user_id=?").bind(groupId, userId).first();
     if (!allowed) return bad("모임을 확인해 주세요.", 403);
-    const key = (await appSecrets()).tmap;
-    if (!key) return bad("주소 검색을 위해 TMAP_APP_KEY를 연결해 주세요.", 503);
+    const secrets = await appSecrets();
+    if (secrets.kakaoRestApiKey) {
+      const found = await geocodeKakao(address, secrets.kakaoRestApiKey);
+      if (!found) return bad("주소 검색 결과가 없어요. 현재 위치 사용을 눌러 주세요.", 404);
+      return Response.json(found);
+    }
+    const key = secrets.tmap;
+    if (!key) return bad("주소 검색을 위해 카카오 REST API 키를 연결해 주세요.", 503);
     const url = new URL("https://apis.openapi.sk.com/tmap/pois");
     url.search = new URLSearchParams({ version: "1", searchKeyword: address, searchType: "all", page: "1", count: "5", resCoordType: "WGS84GEO", reqCoordType: "WGS84GEO" }).toString();
     const response = await fetch(url, { headers: { Accept: "application/json", appKey: key }, signal: AbortSignal.timeout(12000) });
