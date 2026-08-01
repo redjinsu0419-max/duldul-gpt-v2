@@ -69,6 +69,15 @@ test("legacy users can move to the stable app with their identity and data", asy
   assert.match(migration, /둘둘 정식 앱으로 이전했어요/);
 });
 
+test("travel planner builds won-only day schedules and saves them to the group", async () => {
+  const page = await read("app/page.tsx");
+  assert.match(page, /자동 여행 플래너/);
+  assert.match(page, /전체 예산\(원\)/);
+  assert.match(page, /모임 기록에 저장/);
+  assert.match(page, /Intl\.NumberFormat\("ko-KR"\)/);
+  assert.match(page, /type: "text", groupId: group\.id/);
+});
+
 test("secrets and heavy folders are excluded", async () => {
   const gitignore = await read(".gitignore");
   assert.match(gitignore, /node_modules\//);

@@ -5,7 +5,7 @@ import {
   Bell, Bot, CalendarDays, Camera, Check, ChevronDown, ChevronLeft, ChevronRight,
   Clock3, Copy, Download, ExternalLink, FileText, Home, Image as ImageIcon, Link2, LoaderCircle,
   MapPin, Megaphone, MessageCircle, Plus, Send, Settings, Shield, Sparkles, Trash2, UserMinus,
-  RefreshCw, UserPlus, UsersRound, X,
+  Plane, RefreshCw, UserPlus, UsersRound, Wallet, X,
 } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -213,6 +213,7 @@ export default function DuldulApp() {
   const [groupMenu, setGroupMenu] = useState(false);
   const [createGroupOpen, setCreateGroupOpen] = useState(false);
   const [eventOpen, setEventOpen] = useState(false);
+  const [travelPlannerOpen, setTravelPlannerOpen] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
   const [recordOpen, setRecordOpen] = useState(false);
   const [inviteOptionsOpen, setInviteOptionsOpen] = useState(false);
@@ -473,7 +474,7 @@ export default function DuldulApp() {
     <section className="app-content">
       {tab === "home" && activeGroup && <HomeView group={activeGroup} user={user} feed={feed} recommendations={recommendations} recommendLoading={recommendLoading}
         onRefreshRecommendations={() => void loadRecommendations(false)} onRespond={respond} onTab={setTab} onEvent={() => setEventOpen(true)}
-        onInvite={() => setInviteOptionsOpen(true)} onNote={() => setNoteOpen(true)} onStatus={async (status) => {
+        onTravel={() => setTravelPlannerOpen(true)} onInvite={() => setInviteOptionsOpen(true)} onNote={() => setNoteOpen(true)} onStatus={async (status) => {
           try {
             localStorage.setItem(`duldul-status-${activeGroup.id}`, JSON.stringify({ text: status, updatedAt: Date.now() }));
             await requestJson<{ ok: boolean }>("/api/app", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "heartbeat", userId: user.id, groupId: activeGroup.id, statusMessage: status, hasStatusUpdate: true }) });
@@ -512,6 +513,9 @@ export default function DuldulApp() {
         setFeed(data); setEventOpen(false); setNotice("일정을 만들었어요.");
       } catch (error) { setNotice(error instanceof Error ? error.message : "일정을 만들지 못했어요."); }
     }} />}
+    {travelPlannerOpen && activeGroup && <TravelPlannerModal group={activeGroup} user={user} onClose={() => setTravelPlannerOpen(false)} onSaved={(items) => {
+      setRecords(items); setTravelPlannerOpen(false); setTab("records"); setNotice("여행 일정표를 모임 기록에 저장했어요.");
+    }} />}
     {noteOpen && activeGroup && <TextModal title="오늘 한 줄" placeholder="모임 사람들에게 한마디 남겨보세요." onClose={() => setNoteOpen(false)} onSave={async (body) => {
       const data = await requestJson<FeedPayload>("/api/group-feed", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "addNote", userId: user.id, groupId: activeGroup.id, body }) });
       setFeed(data); setNoteOpen(false);
@@ -538,10 +542,10 @@ function TopBar({ group, onGroupMenu, onNotifications }: { group: Group | null; 
 }
 
 
-function HomeView({ group, user, feed, recommendations, recommendLoading, onRefreshRecommendations, onRespond, onTab, onEvent, onInvite, onNote, onStatus }: {
+function HomeView({ group, user, feed, recommendations, recommendLoading, onRefreshRecommendations, onRespond, onTab, onEvent, onTravel, onInvite, onNote, onStatus }: {
   group: Group; user: User; feed: FeedPayload; recommendations: RecommendationPayload; recommendLoading: boolean;
   onRefreshRecommendations: () => void; onRespond: (eventId: number, response: EventResponse["response"]) => void;
-  onTab: (tab: Tab) => void; onEvent: () => void; onInvite: () => void; onNote: () => void; onStatus: (status: string) => Promise<void>;
+  onTab: (tab: Tab) => void; onEvent: () => void; onTravel: () => void; onInvite: () => void; onNote: () => void; onStatus: (status: string) => Promise<void>;
 }) {
   const [status, setStatus] = useState(group.members.find((member) => member.id === user.id)?.status_message || "");
   useEffect(() => { setStatus(group.members.find((member) => member.id === user.id)?.status_message || ""); }, [group.id, group.members, user.id]);
@@ -552,7 +556,7 @@ function HomeView({ group, user, feed, recommendations, recommendLoading, onRefr
     <section className="presence-card card"><header><div><UsersRound /><strong>현재 <em>{online.length}명</em> 접속 중</strong></div><span>{group.members.length}명 모임</span></header><div className="member-row">{group.members.slice(0, 10).map((member) => <article key={member.id} className={member.online ? "member online" : "member"}><div className="avatar"><span>{member.avatar_emoji}</span><b /></div><strong>{member.display_name}</strong><small>{member.online ? "접속 중" : timeAgo(member.last_seen_at)}</small>{member.status_message && <p>{member.status_message}</p>}</article>)}</div><form className="status-form" onSubmit={(event) => { event.preventDefault(); void onStatus(status.trim()); }}><div><input value={status} onChange={(event) => setStatus(event.target.value)} placeholder="지금 내 상태를 한 줄로 알려주세요." maxLength={80} /><small>저장 후 4시간이 지나면 자동으로 사라져요.</small></div><button>저장</button></form></section>
     <section className="next-card card"><header><div><CalendarDays /><strong>다음 약속</strong></div><button onClick={() => onTab("calendar")}>전체 일정 <ChevronRight /></button></header>{next ? <><div className="event-main"><div className="date-box"><small>{prettyDate(next.event_date)}</small><strong>{next.event_time}</strong></div><div className="event-copy"><h2>{next.title}</h2><p><MapPin />{next.place || "장소 미정"}</p>{next.memo && <small>{next.memo}</small>}</div></div><ResponseButtons selected={myResponse} onSelect={(value) => onRespond(next.id, value)} /><ResponseSummary group={group} responses={feed.responses.filter((item) => item.event_id === next.id)} /></> : <button className="empty-action" onClick={onEvent}><Plus /> 첫 일정을 만들어 보세요.</button>}</section>
     <section className="section-block"><header className="section-title"><div><Megaphone /><strong>오늘 한 줄</strong></div><button onClick={onNote}><Plus /> 남기기</button></header><div className="note-scroll">{feed.notes.length ? feed.notes.slice(0, 8).map((note) => <article className="note-card" key={note.id}><div><span>{note.avatar_emoji}</span><strong>{note.display_name}</strong><small>{timeAgo(note.created_at)}</small></div><p>{note.body}</p></article>) : <p className="empty-copy">아직 한 줄이 없어요. 오늘의 기분부터 남겨보세요.</p>}</div></section>
-    <section className="section-block"><header className="section-title"><div><Sparkles /><strong>빠른 메뉴</strong></div></header><div className="quick-grid"><button onClick={onEvent}><CalendarDays /><span>일정 만들기</span></button><button onClick={() => onTab("ai")}><Bot /><span>AI에게 물어보기</span></button><button onClick={onInvite}><Link2 /><span>초대장 보내기</span></button><button onClick={() => onTab("records")}><ImageIcon /><span>사진 기록</span></button></div></section>
+    <section className="section-block"><header className="section-title"><div><Sparkles /><strong>빠른 메뉴</strong></div></header><div className="quick-grid"><button onClick={onEvent}><CalendarDays /><span>일정 만들기</span></button><button onClick={onTravel}><Plane /><span>여행 플래너</span></button><button onClick={() => onTab("ai")}><Bot /><span>AI에게 물어보기</span></button><button onClick={onInvite}><Link2 /><span>초대장 보내기</span></button><button onClick={() => onTab("records")}><ImageIcon /><span>사진 기록</span></button><button onClick={onNote}><FileText /><span>오늘 한 줄</span></button></div></section>
     <section className="recommendation card"><header><div><Sparkles /><strong>모임 추천</strong></div><button className="tiny-action" onClick={onRefreshRecommendations} disabled={recommendLoading}>{recommendLoading ? "찾는 중…" : "새로 찾기"}</button></header><div className="interest-chips">{(recommendations.interests.length ? recommendations.interests : group.interests).map((item) => <span key={item}>{item}</span>)}</div>{recommendations.needsLocation ? <button className="location-needed" onClick={() => onTab("settings")}><MapPin /><div><strong>출발 위치를 먼저 저장해 주세요.</strong><small>설정에서 집 위치를 저장하면 거리와 예상 시간이 나와요.</small></div><ChevronRight /></button> : <div className="recommend-grid live">{recommendations.recommendations.map((item) => <button className="recommend-card" key={item.id} onClick={() => window.open(item.mapUrl, "_blank", "noopener,noreferrer")}><header><span>{item.category}</span><small>{item.source}</small></header><strong>{item.name}</strong><p>{item.address}</p><div className="recommend-meta"><span>{item.distanceKm == null ? "주변 검색" : `${item.distanceKm}km`}</span><span>{item.durationMin == null ? "시간 확인" : `약 ${item.durationMin}분`}</span><span>{item.temperature == null ? item.weather : `${item.weather} ${item.temperature}°`}</span></div><small className="open-map">지도 열기 <ExternalLink /></small></button>)}</div>}{recommendations.warning && <p className="recommend-warning">{recommendations.warning}</p>}{!recommendLoading && !recommendations.needsLocation && !recommendations.recommendations.length && <p className="empty-copy">추천 장소를 불러오지 못했어요. 새로 찾기를 눌러 주세요.</p>}</section>
   </div>;
 }
@@ -713,6 +717,79 @@ function CreateGroupModal({ onClose, onCreate }: { onClose: () => void; onCreate
 function EventModal({ onClose, onCreate }: { onClose: () => void; onCreate: (values: Record<string, string>) => Promise<void> }) {
   const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1); const [title, setTitle] = useState(""); const [eventDate, setEventDate] = useState(localDate(tomorrow)); const [eventTime, setEventTime] = useState("18:00"); const [place, setPlace] = useState(""); const [memo, setMemo] = useState(""); const [busy, setBusy] = useState(false);
   return <div className="modal-backdrop"><section className="dialog"><header><div><small>모임 일정</small><h2>새 약속 만들기</h2></div><button onClick={onClose}><X /></button></header><label>일정 이름<input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="무슨 약속인가요?" autoFocus /></label><div className="two-inputs"><label>날짜<input type="date" value={eventDate} onChange={(event) => setEventDate(event.target.value)} /></label><label>시간<input type="time" value={eventTime} onChange={(event) => setEventTime(event.target.value)} /></label></div><label>장소<input value={place} onChange={(event) => setPlace(event.target.value)} placeholder="장소 또는 주소" /></label><label>메모<textarea value={memo} onChange={(event) => setMemo(event.target.value)} placeholder="준비물이나 알려줄 내용을 적어주세요." rows={3} /></label><button className="primary-button" disabled={!title.trim() || busy} onClick={async () => { setBusy(true); try { await onCreate({ title: title.trim(), eventDate, eventTime, place: place.trim(), memo: memo.trim() }); } finally { setBusy(false); } }}>{busy ? "저장 중…" : "일정 만들기"}</button></section></div>;
+}
+function TravelPlannerModal({ group, user, onClose, onSaved }: { group: Group; user: User; onClose: () => void; onSaved: (records: RecordItem[]) => void }) {
+  const startDefault = new Date(); startDefault.setDate(startDefault.getDate() + 14);
+  const endDefault = new Date(startDefault); endDefault.setDate(endDefault.getDate() + 2);
+  const [destination, setDestination] = useState("");
+  const [startDate, setStartDate] = useState(localDate(startDefault));
+  const [endDate, setEndDate] = useState(localDate(endDefault));
+  const [travelers, setTravelers] = useState(Math.max(1, group.member_count));
+  const [budget, setBudget] = useState(600000);
+  const [style, setStyle] = useState("균형");
+  const [plan, setPlan] = useState<Array<{ date: string; morning: string; afternoon: string; evening: string; budget: number }>>([]);
+  const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
+  const won = (value: number) => `${new Intl.NumberFormat("ko-KR").format(Math.max(0, Math.round(value)))}원`;
+  const makePlan = () => {
+    setError("");
+    const start = new Date(`${startDate}T12:00:00`); const end = new Date(`${endDate}T12:00:00`);
+    const days = Math.floor((end.getTime() - start.getTime()) / 86400000) + 1;
+    if (!destination.trim()) return setError("여행지를 입력해 주세요.");
+    if (!Number.isFinite(days) || days < 1) return setError("여행 마지막 날을 시작일 이후로 골라 주세요.");
+    if (days > 14) return setError("한 번에 최대 14일까지 만들 수 있어요.");
+    if (!budget || budget < 10000) return setError("전체 예산을 1만원 이상 입력해 주세요.");
+    if (!travelers || travelers < 1) return setError("여행 인원을 입력해 주세요.");
+    const rows = Array.from({ length: days }, (_, index) => {
+      const date = new Date(start); date.setDate(start.getDate() + index);
+      const first = index === 0; const last = index === days - 1;
+      return {
+        date: localDate(date),
+        morning: first ? `${destination.trim()} 이동 · 짐 맡기기` : last ? "느긋한 아침 · 체크아웃" : `${destination.trim()} 대표 명소 산책`,
+        afternoon: first ? "현지 점심 · 중심가 둘러보기" : last ? "기념품 · 놓친 명소 한 곳" : style === "휴식" ? "카페 · 공원에서 여유롭게 쉬기" : style === "알뜰" ? "무료 명소 · 전통시장 둘러보기" : "지역 명소 · 체험 한 가지",
+        evening: last ? "귀가 이동 · 여행 사진 정리" : style === "휴식" ? "숙소 근처 저녁 · 일찍 휴식" : "현지 맛집 저녁 · 야경 산책",
+        budget: Math.round(budget / days),
+      };
+    });
+    setPlan(rows);
+  };
+  const allocation = [
+    ["교통", budget * .25], ["숙박", budget * .30], ["식비", budget * .25], ["관광·체험", budget * .15], ["비상금", budget * .05],
+  ] as const;
+  const save = async () => {
+    if (!plan.length) return;
+    setBusy(true); setError("");
+    const body = [
+      `${startDate} ~ ${endDate} · ${travelers}명 · ${style} 여행`,
+      `전체 예산 ${won(budget)} (1인 약 ${won(budget / travelers)})`,
+      `예산 배분: ${allocation.map(([name, value]) => `${name} ${won(value)}`).join(" · ")}`,
+      "",
+      ...plan.flatMap((day, index) => [
+        `${index + 1}일차 · ${prettyDate(day.date)} · 하루 ${won(day.budget)}`,
+        `오전: ${day.morning}`,
+        `오후: ${day.afternoon}`,
+        `저녁: ${day.evening}`,
+        "",
+      ]),
+      "※ 실제 교통편·영업시간·숙박요금은 예약 전에 확인해 주세요.",
+    ].join("\n");
+    try {
+      const data = await requestJson<{ records: RecordItem[] }>("/api/records", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ type: "text", groupId: group.id, userId: user.id, title: `${destination.trim()} 여행 일정표`, body, dataUrl: "" }),
+      });
+      onSaved(data.records || []);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "여행 일정표를 저장하지 못했어요."); }
+    finally { setBusy(false); }
+  };
+  return <div className="modal-backdrop"><section className="dialog travel-planner-dialog"><header><div><small>{group.name}</small><h2>자동 여행 플래너</h2></div><button onClick={onClose}><X /></button></header>
+    <p className="planner-intro"><Plane /> 여행지, 기간, 예산을 넣으면 날짜별 일정과 예산표를 바로 만들어요.</p>
+    <label>여행지<input value={destination} onChange={(event) => { setDestination(event.target.value); setPlan([]); }} placeholder="예: 제주도, 경주, 오사카" autoFocus /></label>
+    <div className="two-inputs"><label>시작일<input type="date" value={startDate} onChange={(event) => { setStartDate(event.target.value); setPlan([]); }} /></label><label>마지막 날<input type="date" value={endDate} onChange={(event) => { setEndDate(event.target.value); setPlan([]); }} /></label></div>
+    <div className="two-inputs"><label>인원<input type="number" min="1" max="50" value={travelers} onChange={(event) => { setTravelers(Number(event.target.value)); setPlan([]); }} /></label><label>전체 예산(원)<input type="number" min="10000" step="10000" value={budget} onChange={(event) => { setBudget(Number(event.target.value)); setPlan([]); }} /></label></div>
+    <label>여행 스타일<select value={style} onChange={(event) => { setStyle(event.target.value); setPlan([]); }}><option>균형</option><option>알뜰</option><option>휴식</option></select></label>
+    {error && <p className="form-error">{error}</p>}
+    {!plan.length ? <button className="primary-button" onClick={makePlan}><Sparkles /> 일정표 자동 만들기</button> : <><section className="travel-budget"><header><Wallet /><strong>예산 나누기</strong><span>1인 약 {won(budget / travelers)}</span></header><div>{allocation.map(([name, value]) => <p key={name}><span>{name}</span><strong>{won(value)}</strong></p>)}</div></section><div className="travel-days">{plan.map((day, index) => <article key={day.date}><header><strong>{index + 1}일차 · {prettyDate(day.date)}</strong><span>{won(day.budget)}</span></header><p><b>오전</b>{day.morning}</p><p><b>오후</b>{day.afternoon}</p><p><b>저녁</b>{day.evening}</p></article>)}</div><div className="planner-actions"><button className="secondary-button" onClick={() => setPlan([])}>다시 입력</button><button className="primary-button" disabled={busy} onClick={() => void save()}>{busy ? "저장 중…" : "모임 기록에 저장"}</button></div></>}
+  </section></div>;
 }
 function TextModal({ title, placeholder, onClose, onSave }: { title: string; placeholder: string; onClose: () => void; onSave: (body: string) => Promise<void> }) {
   const [body, setBody] = useState(""); const [busy, setBusy] = useState(false); const [error, setError] = useState("");
