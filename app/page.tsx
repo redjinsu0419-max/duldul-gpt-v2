@@ -125,6 +125,7 @@ function beep() {
 
 const PENDING_INVITE_KEY = "duldul-pending-invite";
 const USER_COOKIE_KEY = "duldul_user_id";
+const OFFICIAL_APP_URL = "https://duldul-gatherings.civil-pixie-1623.chatgpt.site/";
 
 function readCookie(name: string) {
   if (typeof document === "undefined") return "";
@@ -158,6 +159,21 @@ function persistUserId(userId: string) {
 }
 function isKakaoInAppBrowser() {
   return typeof navigator !== "undefined" && /KAKAOTALK/i.test(navigator.userAgent);
+}
+function isLegacyPreviewHost() {
+  return typeof window !== "undefined" && window.location.hostname.endsWith("app.github.dev");
+}
+function LegacyMigrationGate() {
+  const userId = readStoredUserId();
+  const destination = new URL(OFFICIAL_APP_URL);
+  if (userId) destination.searchParams.set("transfer", userId);
+  return <main className="invite-browser-gate"><section className="invite-browser-card">
+    <div className="invite-browser-logo">둘둘</div><small>둘둘 정식 주소가 생겼어요</small>
+    <h1>이제 새 둘둘로<br />이동해 주세요.</h1>
+    <p>아래 버튼을 누르면 지금 사용하던 프로필과 모임을 새 앱에서 이어서 불러옵니다. 앞으로는 새 주소에서 자동 업데이트됩니다.</p>
+    <button onClick={() => { window.location.href = destination.toString(); }}>기존 모임 그대로 이동</button>
+    <div className="ios-invite-help"><strong>홈 화면 아이콘도 한 번만 바꿔 주세요</strong><span>새 둘둘이 열린 뒤 설치 안내를 따라 홈 화면에 추가하고, 예전 둘둘 아이콘은 삭제하면 됩니다.</span></div>
+  </section></main>;
 }
 function InviteBrowserGate({ inviteToken }: { inviteToken: string }) {
   const isIOS = typeof navigator !== "undefined" && /iPhone|iPad|iPod/i.test(navigator.userAgent);
@@ -276,7 +292,12 @@ export default function DuldulApp() {
 
 
   useEffect(() => {
-    const userId = readStoredUserId();
+    const transferId = new URLSearchParams(window.location.search).get("transfer")?.trim() || "";
+    if (transferId) {
+      persistUserId(transferId);
+      const url = new URL(window.location.href); url.searchParams.delete("transfer"); window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+    }
+    const userId = transferId || readStoredUserId();
     if (!userId) { setLoading(false); return; }
     void bootstrap(userId).catch(() => undefined).finally(() => setLoading(false));
   }, [bootstrap]);
@@ -438,6 +459,7 @@ export default function DuldulApp() {
   }
 
 
+  if (isLegacyPreviewHost()) return <LegacyMigrationGate />;
   if (inviteToken && isKakaoInAppBrowser()) return <InviteBrowserGate inviteToken={inviteToken} />;
   if (loading) return <main className="loading-screen"><LoaderCircle /><p>둘둘을 준비하고 있어요.</p></main>;
   if (!user) return <Onboarding onSubmit={register} inviteToken={inviteToken} />;

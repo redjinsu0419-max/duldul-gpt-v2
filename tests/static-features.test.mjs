@@ -59,6 +59,16 @@ test("stable install, update, multi-group invite and real push are wired", async
   assert.match(appRoute, /sendGroupPush/);
 });
 
+test("legacy users can move to the stable app with their identity and data", async () => {
+  const page = await read("app/page.tsx");
+  assert.match(page, /app\.github\.dev/);
+  assert.match(page, /searchParams\.set\("transfer", userId\)/);
+  assert.match(page, /기존 모임 그대로 이동/);
+  const migration = await read("drizzle/0003_legacy_data.sql");
+  assert.match(migration, /INSERT OR IGNORE INTO "groups_v3"/);
+  assert.match(migration, /둘둘 정식 앱으로 이전했어요/);
+});
+
 test("secrets and heavy folders are excluded", async () => {
   const gitignore = await read(".gitignore");
   assert.match(gitignore, /node_modules\//);
