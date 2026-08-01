@@ -1,5 +1,4 @@
 -- One-time import from the final private Codespaces backup.
-BEGIN;
 INSERT OR IGNORE INTO "users_v3" ("id","display_name","avatar_emoji","created_at","updated_at","home_address","home_lat","home_lon","vehicle_model","vehicle_fuel","vehicle_efficiency") VALUES ('user_17a8a64a2304401496a77b775097776e','진수','😊','2026-07-28 07:17:12','2026-07-28 07:17:12','',NULL,NULL,'','',0.0);
 INSERT OR IGNORE INTO "users_v3" ("id","display_name","avatar_emoji","created_at","updated_at","home_address","home_lat","home_lon","vehicle_model","vehicle_fuel","vehicle_efficiency") VALUES ('user_76c99fc426da41fea77136b9a2b0353a','진수','🙂','2026-07-28 07:39:35','2026-07-28 07:39:35','',NULL,NULL,'','',0.0);
 INSERT OR IGNORE INTO "users_v3" ("id","display_name","avatar_emoji","created_at","updated_at","home_address","home_lat","home_lon","vehicle_model","vehicle_fuel","vehicle_efficiency") VALUES ('user_d7f72ea28f0d47deb73b7adbe385d3c0','진수','🙂','2026-07-29 07:07:00','2026-07-29 07:07:00','',NULL,NULL,'','',0.0);
@@ -29,4 +28,3 @@ INSERT OR IGNORE INTO "notice_reads_v3" ("group_id","user_id","read_at") VALUES 
 INSERT OR IGNORE INTO "group_notices_v3" ("id","group_id","author_id","title","body","created_at") VALUES (9001,'group_c964c901afaf450fa86bb94b6a1fbb5e','user_17a8a64a2304401496a77b775097776e','둘둘 정식 앱으로 이전했어요','새 주소 https://duldul-gatherings.civil-pixie-1623.chatgpt.site/ 로 접속해 주세요. 새 앱에서는 앞으로 자동으로 업데이트됩니다.',CURRENT_TIMESTAMP);
 INSERT OR IGNORE INTO "group_notices_v3" ("id","group_id","author_id","title","body","created_at") VALUES (9002,'group_9c8a67c9c4bf495099bd738d176ee8d6','user_17a8a64a2304401496a77b775097776e','둘둘 정식 앱으로 이전했어요','새 주소 https://duldul-gatherings.civil-pixie-1623.chatgpt.site/ 로 접속해 주세요. 새 앱에서는 앞으로 자동으로 업데이트됩니다.',CURRENT_TIMESTAMP);
 INSERT OR IGNORE INTO "group_notices_v3" ("id","group_id","author_id","title","body","created_at") VALUES (9003,'group_6b97fdb8baeb402782083e682276c7f3','user_d7f72ea28f0d47deb73b7adbe385d3c0','둘둘 정식 앱으로 이전했어요','새 주소 https://duldul-gatherings.civil-pixie-1623.chatgpt.site/ 로 접속해 주세요. 새 앱에서는 앞으로 자동으로 업데이트됩니다.',CURRENT_TIMESTAMP);
-COMMIT;
