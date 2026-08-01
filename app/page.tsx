@@ -3,9 +3,9 @@
 
 import {
   Bell, Bot, CalendarDays, Camera, Check, ChevronDown, ChevronLeft, ChevronRight,
-  Clock3, Copy, ExternalLink, FileText, Home, Image as ImageIcon, Link2, LoaderCircle,
+  Clock3, Copy, Download, ExternalLink, FileText, Home, Image as ImageIcon, Link2, LoaderCircle,
   MapPin, Megaphone, MessageCircle, Plus, Send, Settings, Shield, Sparkles, Trash2, UserMinus,
-  UsersRound, X,
+  RefreshCw, UserPlus, UsersRound, X,
 } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -51,6 +51,7 @@ type AppPreferences = {
   theme: "system" | "light" | "dark"; fontScale: "small" | "normal" | "large"; startTab: Tab;
   reduceMotion: boolean; sound: boolean; vibration: boolean;
 };
+type InstallPromptEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: "accepted" | "dismissed" }> };
 
 
 const avatarOptions = ["🙂", "😊", "😎", "🥰", "🤗", "🧑", "👩", "👨", "🧒", "👵", "👴", "🐻"];
@@ -175,10 +176,10 @@ function InviteBrowserGate({ inviteToken }: { inviteToken: string }) {
   return <main className="invite-browser-gate"><section className="invite-browser-card">
     <div className="invite-browser-logo">둘둘</div>
     <small>모임 초대장이 도착했어요</small>
-    <h1>기본 브라우저에서<br />초대를 수락해 주세요.</h1>
-    <p>카카오톡 안에서 가입하면 설치한 둘둘 앱과 참여 정보가 분리될 수 있어요.</p>
+    <h1>설치된 둘둘 하나에<br />모임을 추가해 주세요.</h1>
+    <p>링크를 복사한 뒤 설치된 둘둘에서 모임 이름을 누르고 ‘초대받은 모임 추가’를 선택하세요. 동창·창단 모임이 한 앱에 함께 표시됩니다.</p>
     <button onClick={() => void openExternal()}>{isIOS ? "초대 링크 복사하기" : "Chrome에서 초대 수락하기"}</button>
-    {isIOS && <div className="ios-invite-help"><strong>아이폰에서 여는 방법</strong><span>아래 공유 버튼을 누른 뒤 “Safari에서 열기”를 선택하고, 방금 복사한 링크를 붙여 넣으세요.</span></div>}
+    {isIOS && <div className="ios-invite-help"><strong>아이폰에서 여는 방법</strong><span>‘초대 링크 복사하기’를 누르고 홈 화면의 둘둘을 여세요. 모임 이름 → 초대받은 모임 추가에서 붙여 넣으면 됩니다.</span></div>}
   </section></main>;
 }
 
@@ -205,6 +206,10 @@ export default function DuldulApp() {
   const [notificationOpen, setNotificationOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
   const [environmentOpen, setEnvironmentOpen] = useState(false);
+  const [joinInviteOpen, setJoinInviteOpen] = useState(false);
+  const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
+  const [showIOSInstall, setShowIOSInstall] = useState(false);
+  const [waitingWorker, setWaitingWorker] = useState<ServiceWorker | null>(null);
   const [preferences, setPreferences] = useState<AppPreferences>(defaultPreferences);
   const previousUnread = useRef<Record<string, number>>({});
   const inviteToken = readInviteTokenFromBrowser();
@@ -216,10 +221,25 @@ export default function DuldulApp() {
     const requestedTab = new URLSearchParams(window.location.search).get("tab") as Tab | null;
     const firstTab = requestedTab && ["home", "calendar", "chat", "ai", "records", "settings"].includes(requestedTab) ? requestedTab : prefs.startTab;
     setPreferences(prefs); setTab(firstTab); applyPreferences(prefs);
-    if ("serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+    const standalone = window.matchMedia("(display-mode: standalone)").matches || Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
+    const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+    setShowIOSInstall(ios && !standalone && sessionStorage.getItem("duldul-install-dismissed") !== "1");
+    const onInstallPrompt = (event: Event) => { event.preventDefault(); setInstallPrompt(event as InstallPromptEvent); };
+    window.addEventListener("beforeinstallprompt", onInstallPrompt);
+    if ("serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js").then((registration) => {
+      if (registration.waiting) setWaitingWorker(registration.waiting);
+      registration.addEventListener("updatefound", () => {
+        const worker = registration.installing;
+        worker?.addEventListener("statechange", () => { if (worker.state === "installed" && navigator.serviceWorker.controller) setWaitingWorker(worker); });
+      });
+      void registration.update();
+    }).catch(() => undefined);
+    let refreshing = false;
+    const onControllerChange = () => { if (!refreshing) { refreshing = true; window.location.reload(); } };
+    navigator.serviceWorker?.addEventListener("controllerchange", onControllerChange);
     const onUnhandled = (event: PromiseRejectionEvent) => { event.preventDefault(); console.warn("둘둘 처리되지 않은 요청", event.reason); };
     window.addEventListener("unhandledrejection", onUnhandled);
-    return () => window.removeEventListener("unhandledrejection", onUnhandled);
+    return () => { window.removeEventListener("unhandledrejection", onUnhandled); window.removeEventListener("beforeinstallprompt", onInstallPrompt); navigator.serviceWorker?.removeEventListener("controllerchange", onControllerChange); };
   }, []);
 
 
@@ -244,7 +264,9 @@ export default function DuldulApp() {
         const joined = await requestJson<AppPayload & { groupId: string }>("/api/app", {
           method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "joinGroup", userId, token: inviteToken }),
         });
-        applyApp(joined); setActiveGroupId(joined.groupId); window.history.replaceState({}, "", window.location.pathname); setNotice("초대받은 모임에 들어왔어요.");
+        applyApp(joined); setActiveGroupId(joined.groupId); clearPendingInvite(); setNotice("초대받은 모임에 들어왔어요.");
+      } else if (inviteToken && data.invite && data.groups.some((group) => group.id === String(data.invite?.group_id))) {
+        clearPendingInvite();
       }
     } catch (error) {
       if (!silent) setNotice(error instanceof Error ? error.message : "앱을 불러오지 못했어요.");
@@ -338,7 +360,7 @@ export default function DuldulApp() {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ action: "joinGroup", userId: data.userId, token: inviteToken }),
       });
-      applyApp(joined); setActiveGroupId(joined.groupId); window.history.replaceState({}, "", window.location.pathname);
+      applyApp(joined); setActiveGroupId(joined.groupId); clearPendingInvite();
     }
   }
   async function createGroup(name: string, emoji: string, color: string) {
@@ -371,6 +393,29 @@ export default function DuldulApp() {
     });
     applyApp(data); return data;
   }
+  async function joinInvitedGroup(value: string) {
+    if (!user) return;
+    const token = inviteTokenFromText(value);
+    if (!token) throw new Error("초대 링크를 붙여 넣어 주세요.");
+    const joined = await requestJson<AppPayload & { groupId: string }>("/api/app", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "joinGroup", userId: user.id, token }),
+    });
+    applyApp(joined); setActiveGroupId(joined.groupId); setJoinInviteOpen(false); setGroupMenu(false); setTab("home"); clearPendingInvite(); setNotice("초대받은 모임을 이 둘둘에 추가했어요.");
+  }
+  async function enablePushNotifications() {
+    if (!user || !("Notification" in window) || !("serviceWorker" in navigator) || !("PushManager" in window)) throw new Error("이 기기에서는 푸시 알림을 사용할 수 없어요.");
+    const standalone = window.matchMedia("(display-mode: standalone)").matches || Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
+    if (/iPhone|iPad|iPod/i.test(navigator.userAgent) && !standalone) throw new Error("아이폰은 먼저 공유 버튼에서 ‘홈 화면에 추가’한 뒤, 설치된 둘둘에서 알림을 켜 주세요.");
+    const permission = await Notification.requestPermission();
+    if (permission !== "granted") throw new Error("기기 설정에서 둘둘 알림을 허용해 주세요.");
+    const config = await requestJson<{ enabled: boolean; publicKey: string }>("/api/push");
+    if (!config.enabled || !config.publicKey) throw new Error("알림 서버 설정이 아직 완료되지 않았어요.");
+    const registration = await navigator.serviceWorker.ready;
+    const existing = await registration.pushManager.getSubscription();
+    const subscription = existing || await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: applicationServerKey(config.publicKey) });
+    await requestJson<{ ok: boolean }>("/api/push", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ userId: user.id, subscription: subscription.toJSON() }) });
+    setNotice("공지 푸시 알림을 연결했어요.");
+  }
   async function openNotifications() {
     if (!activeGroup || !user) return;
     setNotificationOpen(true);
@@ -400,6 +445,8 @@ export default function DuldulApp() {
 
 
   return <main className="app-shell">
+    {(installPrompt || showIOSInstall) && <aside className="install-banner"><div><Download /><span><strong>둘둘 앱으로 바로 사용</strong><small>{showIOSInstall ? "공유 버튼 → 홈 화면에 추가" : "홈 화면에 설치하면 더 편해요."}</small></span></div><button onClick={async () => { if (installPrompt) { await installPrompt.prompt(); await installPrompt.userChoice; setInstallPrompt(null); } else setNotice("아이폰 아래의 공유 버튼을 누르고 ‘홈 화면에 추가’를 선택하세요."); }}>설치</button><button className="banner-close" aria-label="닫기" onClick={() => { setInstallPrompt(null); setShowIOSInstall(false); sessionStorage.setItem("duldul-install-dismissed", "1"); }}><X /></button></aside>}
+    {waitingWorker && <aside className="update-banner"><div><RefreshCw /><span><strong>새 버전 준비 완료</strong><small>누르면 같은 둘둘이 바로 업데이트돼요.</small></span></div><button onClick={() => waitingWorker.postMessage({ type: "SKIP_WAITING" })}>업데이트</button></aside>}
     <TopBar group={activeGroup} onGroupMenu={() => setGroupMenu(true)} onNotifications={() => void openNotifications()} />
     <section className="app-content">
       {tab === "home" && activeGroup && <HomeView group={activeGroup} user={user} feed={feed} recommendations={recommendations} recommendLoading={recommendLoading}
@@ -420,7 +467,7 @@ export default function DuldulApp() {
           const data = await requestJson<{ records: RecordItem[] }>(`/api/records?${params}`, { method: "DELETE" }); setRecords(data.records || []);
         } catch (error) { setNotice(error instanceof Error ? error.message : "기록을 삭제하지 못했어요."); }
       }} />}
-      {tab === "settings" && activeGroup && <SettingsView user={user} group={activeGroup} groups={groups} onInvite={() => setInviteOptionsOpen(true)}
+      {tab === "settings" && activeGroup && <SettingsView user={user} group={activeGroup} groups={groups} onInvite={() => setInviteOptionsOpen(true)} onJoinInvite={() => setJoinInviteOpen(true)} onEnableNotifications={enablePushNotifications}
         onProfile={async (name, emoji) => { try { await postApp("updateProfile", { displayName: name, avatarEmoji: emoji }); setNotice("프로필을 저장했어요."); } catch (error) { setNotice(error instanceof Error ? error.message : "프로필을 저장하지 못했어요."); } }}
         onPreferences={async (values) => { try {
           const prepared = { ...values } as Record<string, unknown>;
@@ -435,7 +482,7 @@ export default function DuldulApp() {
     </section>
     <BottomNav tab={tab} setTab={setTab} />
     {notice && <div className="toast">{notice}</div>}
-    {groupMenu && <GroupSheet groups={groups} activeId={activeGroupId} onClose={() => setGroupMenu(false)} onSelect={(id) => { setActiveGroupId(id); setGroupMenu(false); setTab("home"); }} onCreate={() => { setGroupMenu(false); setCreateGroupOpen(true); }} />}
+    {groupMenu && <GroupSheet groups={groups} activeId={activeGroupId} onClose={() => setGroupMenu(false)} onSelect={(id) => { setActiveGroupId(id); setGroupMenu(false); setTab("home"); }} onCreate={() => { setGroupMenu(false); setCreateGroupOpen(true); }} onJoinInvite={() => { setGroupMenu(false); setJoinInviteOpen(true); }} />}
     {createGroupOpen && <CreateGroupModal onClose={() => setCreateGroupOpen(false)} onCreate={createGroup} />}
     {eventOpen && activeGroup && <EventModal onClose={() => setEventOpen(false)} onCreate={async (values) => {
       try {
@@ -450,6 +497,7 @@ export default function DuldulApp() {
     {recordOpen && activeGroup && <RecordModal group={activeGroup} user={user} onClose={() => setRecordOpen(false)} onSaved={(items) => { setRecords(items); setRecordOpen(false); setNotice("기록을 저장했어요."); }} />}
     {inviteOptionsOpen && <InviteOptionsModal onClose={() => setInviteOptionsOpen(false)} onCreate={createInvite} />}
     {inviteOpen && <InviteModal url={inviteUrl} expiryDays={inviteExpiry} groupName={activeGroup?.name || "모임"} onClose={() => setInviteOpen(false)} onShare={shareInvite} />}
+    {joinInviteOpen && <JoinInviteModal onClose={() => setJoinInviteOpen(false)} onJoin={joinInvitedGroup} />}
     {notificationOpen && activeGroup && <NotificationModal group={activeGroup} canPost={["owner", "manager"].includes(activeGroup.role)} onClose={() => setNotificationOpen(false)} onPost={async (title, body) => {
       try { await postApp("postNotice", { groupId: activeGroup.id, title, body }); setNotice("공지를 올렸어요."); } catch (error) { setNotice(error instanceof Error ? error.message : "공지를 올리지 못했어요."); throw error; }
     }} />}
@@ -594,23 +642,28 @@ function TwinAiView({ group, user }: { group: Group; user: User }) {
 
 function RecordsView({ records, user, onAdd, onDelete }: { records: RecordItem[]; user: User; onAdd: () => void; onDelete: (id: string) => void }) {
   const [filter, setFilter] = useState<"all" | "photo" | "text">("all"); const shown = filter === "all" ? records : records.filter((item) => item.type === filter);
-  return <div className="page records-page"><header className="page-heading"><div><small>사진과 이야기</small><h1>기록</h1></div><button className="round-action" onClick={onAdd}><Plus /></button></header><div className="segment"><button className={filter === "all" ? "active" : ""} onClick={() => setFilter("all")}>전체</button><button className={filter === "photo" ? "active" : ""} onClick={() => setFilter("photo")}>사진</button><button className={filter === "text" ? "active" : ""} onClick={() => setFilter("text")}>타임라인</button></div><div className="record-grid">{shown.map((item) => <article className={`record-card card ${item.type}`} key={item.id}>{item.type === "photo" && <img src={`/api/records/file/${item.id}?userId=${encodeURIComponent(user.id)}`} alt={item.title} />}<div className="record-body"><header><span>{item.avatar_emoji}</span><div><strong>{item.title}</strong><small>{item.display_name} · {prettyDate(item.created_at.slice(0, 10))}</small></div>{item.user_id === user.id && <button onClick={() => onDelete(item.id)}><Trash2 /></button>}</header>{item.body && <p>{item.body}</p>}</div></article>)}{!shown.length && <div className="records-empty"><ImageIcon /><strong>아직 기록이 없어요.</strong><p>첫 사진이나 이야기를 남겨보세요.</p><button onClick={onAdd}><Plus /> 기록 추가</button></div>}</div></div>;
+  return <div className="page records-page"><header className="page-heading"><div><small>사진과 이야기</small><h1>기록</h1></div><button className="round-action" onClick={onAdd}><Plus /></button></header><div className="segment"><button className={filter === "all" ? "active" : ""} onClick={() => setFilter("all")}>전체</button><button className={filter === "photo" ? "active" : ""} onClick={() => setFilter("photo")}>사진</button><button className={filter === "text" ? "active" : ""} onClick={() => setFilter("text")}>타임라인</button></div><div className="record-grid">{shown.map((item) => <article className={`record-card card ${item.type}`} key={item.id}>{item.type === "photo" && <img src={`/api/records/file/${item.id}?userId=${encodeURIComponent(user.id)}&v=${encodeURIComponent(item.created_at)}`} alt={item.title} />}<div className="record-body"><header><span>{item.avatar_emoji}</span><div><strong>{item.title}</strong><small>{item.display_name} · {prettyDate(item.created_at.slice(0, 10))}</small></div>{item.user_id === user.id && <button onClick={() => onDelete(item.id)}><Trash2 /></button>}</header>{item.body && <p>{item.body}</p>}</div></article>)}{!shown.length && <div className="records-empty"><ImageIcon /><strong>아직 기록이 없어요.</strong><p>첫 사진이나 이야기를 남겨보세요.</p><button onClick={onAdd}><Plus /> 기록 추가</button></div>}</div></div>;
 }
 
 
-function SettingsView({ user, group, groups, onInvite, onProfile, onPreferences, onInterests, onCreateGroup, onAdmin, onEnvironment }: {
-  user: User; group: Group; groups: Group[]; onInvite: () => void; onProfile: (name: string, emoji: string) => void;
-  onPreferences: (values: Record<string, unknown>) => Promise<void>; onInterests: (interests: string[]) => Promise<void>;
-  onCreateGroup: () => void; onAdmin: () => void; onEnvironment: () => void;
+function SettingsView({ user, group, groups, onInvite, onJoinInvite, onEnableNotifications, onProfile, onPreferences, onInterests, onCreateGroup, onAdmin, onEnvironment }: {
+  user: User; group: Group; groups: Group[]; onInvite: () => void; onJoinInvite: () => void; onEnableNotifications: () => Promise<void>;
+  onProfile: (name: string, emoji: string) => void; onPreferences: (values: Record<string, unknown>) => Promise<void>;
+  onInterests: (interests: string[]) => Promise<void>; onCreateGroup: () => void; onAdmin: () => void; onEnvironment: () => void;
 }) {
-  const [name, setName] = useState(user.display_name); const [emoji, setEmoji] = useState(user.avatar_emoji); const [homeAddress, setHomeAddress] = useState(user.home_address || "");
-  const [homeLat, setHomeLat] = useState<number | "">(user.home_lat ?? ""); const [homeLon, setHomeLon] = useState<number | "">(user.home_lon ?? "");
+  const [name, setName] = useState(user.display_name); const [emoji, setEmoji] = useState(user.avatar_emoji); const [notification, setNotification] = useState(typeof Notification !== "undefined" ? Notification.permission : "unsupported");
+  const [homeAddress, setHomeAddress] = useState(user.home_address || ""); const [homeLat, setHomeLat] = useState<number | "">(user.home_lat ?? ""); const [homeLon, setHomeLon] = useState<number | "">(user.home_lon ?? "");
   const [vehicleModel, setVehicleModel] = useState(user.vehicle_model || ""); const [vehicleFuel, setVehicleFuel] = useState(user.vehicle_fuel || ""); const [vehicleEfficiency, setVehicleEfficiency] = useState<number | "">(user.vehicle_efficiency || "");
-  const [interests, setInterests] = useState(group.interests || []); const [notification, setNotification] = useState(typeof Notification !== "undefined" ? Notification.permission : "unsupported"); const [saving, setSaving] = useState(false);
+  const [interests, setInterests] = useState(group.interests || []); const [saving, setSaving] = useState(false);
   useEffect(() => { setName(user.display_name); setEmoji(user.avatar_emoji); setHomeAddress(user.home_address || ""); setHomeLat(user.home_lat ?? ""); setHomeLon(user.home_lon ?? ""); setVehicleModel(user.vehicle_model || ""); setVehicleFuel(user.vehicle_fuel || ""); setVehicleEfficiency(user.vehicle_efficiency || ""); }, [user]);
   useEffect(() => setInterests(group.interests || []), [group.id, group.interests]);
-  function toggleInterest(item: string) { setInterests((current) => current.includes(item) ? current.filter((value) => value !== item) : current.length < 4 ? [...current, item] : current); }
-  return <div className="page settings-page"><header className="page-heading"><div><small>내 정보와 모임 관리</small><h1>설정</h1></div></header><section className="profile-settings card"><div className="big-avatar">{emoji}</div><div><label>이름 또는 별명<input value={name} onChange={(event) => setName(event.target.value)} maxLength={30} /></label><div className="emoji-picker">{avatarOptions.map((option) => <button className={emoji === option ? "active" : ""} key={option} onClick={() => setEmoji(option)}>{option}</button>)}</div><button className="primary-button" onClick={() => onProfile(name.trim(), emoji)}>프로필 저장</button></div></section><section className="preference-card card"><header><div><MapPin /><strong>출발 위치와 차량</strong></div><small>추천 거리·시간 계산용</small></header><label>출발 주소<input value={homeAddress} onChange={(event) => setHomeAddress(event.target.value)} placeholder="예: 부산 해운대구" /></label><button className="secondary-button" onClick={() => { if (!navigator.geolocation) return; navigator.geolocation.getCurrentPosition((position) => { setHomeLat(Number(position.coords.latitude.toFixed(6))); setHomeLon(Number(position.coords.longitude.toFixed(6))); if (!homeAddress) setHomeAddress("현재 위치"); }, () => undefined, { enableHighAccuracy: true, timeout: 10000 }); }}><MapPin /> 현재 위치 사용</button><div className="two-inputs"><label>위도<input type="number" step="0.000001" value={homeLat} onChange={(event) => setHomeLat(event.target.value === "" ? "" : Number(event.target.value))} /></label><label>경도<input type="number" step="0.000001" value={homeLon} onChange={(event) => setHomeLon(event.target.value === "" ? "" : Number(event.target.value))} /></label></div><div className="two-inputs"><label>차량 모델<input value={vehicleModel} onChange={(event) => setVehicleModel(event.target.value)} placeholder="예: K5" /></label><label>연료<select value={vehicleFuel} onChange={(event) => setVehicleFuel(event.target.value)}><option value="">선택 안 함</option><option>휘발유</option><option>경유</option><option>LPG</option><option>하이브리드</option><option>전기</option></select></label></div><label>평균 연비(km/L)<input type="number" min="0" step="0.1" value={vehicleEfficiency} onChange={(event) => setVehicleEfficiency(event.target.value === "" ? "" : Number(event.target.value))} /></label><button className="primary-button" disabled={saving} onClick={async () => { setSaving(true); try { await onPreferences({ homeAddress: homeAddress.trim(), homeLat, homeLon, vehicleModel: vehicleModel.trim(), vehicleFuel, vehicleEfficiency }); } finally { setSaving(false); } }}>{saving ? "저장 중…" : "위치·차량 저장"}</button></section><section className="interest-settings card"><header><div><Sparkles /><strong>모임 관심사</strong></div><small>최대 4개</small></header><div className="interest-select">{interestOptions.map((item) => <button className={interests.includes(item) ? "active" : ""} key={item} onClick={() => toggleInterest(item)}>{item}</button>)}</div>{["owner", "manager"].includes(group.role) ? <button className="secondary-button" onClick={() => void onInterests(interests)}>관심사 저장</button> : <small>모임장 또는 운영자가 바꿀 수 있어요.</small>}</section><section className="settings-list card"><button onClick={async () => { if (!("Notification" in window)) return; setNotification(await Notification.requestPermission()); }}><Bell /><div><strong>알림 권한</strong><small>{notification === "granted" ? "브라우저 알림이 허용됐어요." : "공지 알림 권한을 허용하세요."}</small></div><ChevronRight /></button><button onClick={onInvite}><Link2 /><div><strong>{group.name} 초대장</strong><small>1일·7일·30일·무기한 중에서 고릅니다.</small></div><ChevronRight /></button><button onClick={onCreateGroup}><UsersRound /><div><strong>새 모임 만들기</strong><small>현재 {groups.length}개 모임에 참여 중이에요.</small></div><ChevronRight /></button>{["owner", "manager"].includes(group.role) && <button onClick={onAdmin}><Shield /><div><strong>관리자 센터</strong><small>운영자, 모임원, 접속 현황을 관리합니다.</small></div><ChevronRight /></button>}<button onClick={onEnvironment}><Settings /><div><strong>앱 환경</strong><small>테마, 글자 크기, 시작 화면, 소리와 진동</small></div><ChevronRight /></button></section><section className="about-card card"><strong>둘둘</strong><p>여러 모임의 일정, 추억, 대화를 한곳에 모으는 AI 모임 앱</p><small>다중 모임 PWA</small></section></div>;
+  const toggleInterest = (item: string) => setInterests((current) => current.includes(item) ? current.filter((value) => value !== item) : current.length < 4 ? [...current, item] : current);
+  return <div className="page settings-page"><header className="page-heading"><div><small>내 정보와 모임 관리</small><h1>설정</h1></div></header>
+    <section className="profile-settings card"><div className="big-avatar">{emoji}</div><div><label>이름 또는 별명<input value={name} onChange={(event) => setName(event.target.value)} maxLength={30} /></label><div className="emoji-picker">{avatarOptions.map((option) => <button className={emoji === option ? "active" : ""} key={option} onClick={() => setEmoji(option)}>{option}</button>)}</div><button className="primary-button" onClick={() => onProfile(name.trim(), emoji)}>프로필 저장</button></div></section>
+    <section className="preference-card card"><header><div><MapPin /><strong>출발 위치와 차량</strong></div><small>추천 거리·시간 계산용</small></header><label>출발 주소<input value={homeAddress} onChange={(event) => { setHomeAddress(event.target.value); setHomeLat(""); setHomeLon(""); }} placeholder="예: 부산 해운대구" /></label><button className="secondary-button" onClick={() => navigator.geolocation?.getCurrentPosition((position) => { setHomeLat(Number(position.coords.latitude.toFixed(6))); setHomeLon(Number(position.coords.longitude.toFixed(6))); if (!homeAddress) setHomeAddress("현재 위치"); }, () => window.alert("현재 위치를 가져오지 못했어요."), { enableHighAccuracy: true, timeout: 10000 })}><MapPin /> 현재 위치 사용</button><div className="two-inputs"><label>차량 모델<input value={vehicleModel} onChange={(event) => setVehicleModel(event.target.value)} placeholder="예: K5" /></label><label>연료<select value={vehicleFuel} onChange={(event) => setVehicleFuel(event.target.value)}><option value="">선택 안 함</option><option>휘발유</option><option>경유</option><option>LPG</option><option>하이브리드</option><option>전기</option></select></label></div><label>평균 연비(km/L)<input type="number" min="0" step="0.1" value={vehicleEfficiency} onChange={(event) => setVehicleEfficiency(event.target.value === "" ? "" : Number(event.target.value))} /></label><button className="primary-button" disabled={saving} onClick={async () => { setSaving(true); try { await onPreferences({ homeAddress: homeAddress.trim(), homeLat, homeLon, vehicleModel: vehicleModel.trim(), vehicleFuel, vehicleEfficiency }); } finally { setSaving(false); } }}>{saving ? "저장 중…" : "위치·차량 저장"}</button></section>
+    <section className="interest-settings card"><header><div><Sparkles /><strong>모임 관심사</strong></div><small>최대 4개</small></header><div className="interest-select">{interestOptions.map((item) => <button className={interests.includes(item) ? "active" : ""} key={item} onClick={() => toggleInterest(item)}>{item}</button>)}</div>{["owner", "manager"].includes(group.role) ? <button className="secondary-button" onClick={() => void onInterests(interests)}>관심사 저장</button> : <small>모임장 또는 운영자가 바꿀 수 있어요.</small>}</section>
+    <section className="settings-list card"><button onClick={async () => { try { await onEnableNotifications(); setNotification("granted"); } catch (error) { window.alert(error instanceof Error ? error.message : "알림을 연결하지 못했어요."); } }}><Bell /><div><strong>공지 푸시 알림</strong><small>{notification === "granted" ? "앱을 닫아도 새 공지를 알려드려요." : "한 번 눌러 이 기기의 알림을 연결하세요."}</small></div><ChevronRight /></button><button onClick={onJoinInvite}><UserPlus /><div><strong>초대받은 모임 추가</strong><small>동창·창단 모임을 이 둘둘 하나에 모아요.</small></div><ChevronRight /></button><button onClick={onInvite}><Link2 /><div><strong>{group.name} 초대장</strong><small>초대 링크를 만들어 공유합니다.</small></div><ChevronRight /></button><button onClick={onCreateGroup}><UsersRound /><div><strong>새 모임 만들기</strong><small>현재 {groups.length}개 모임에 참여 중이에요.</small></div><ChevronRight /></button>{["owner", "manager"].includes(group.role) && <button onClick={onAdmin}><Shield /><div><strong>관리자 센터</strong><small>운영자와 모임원을 관리합니다.</small></div><ChevronRight /></button>}<button onClick={onEnvironment}><Settings /><div><strong>앱 환경</strong><small>테마, 글자 크기, 시작 화면, 소리와 진동</small></div><ChevronRight /></button></section>
+    <section className="about-card card"><strong>둘둘</strong><p>여러 모임의 일정, 추억, 대화를 한곳에 모으는 AI 모임 앱</p><small>모임 {groups.length}개가 이 앱 하나에 연결되어 있어요.</small></section></div>;
 }
 
 
@@ -625,7 +678,12 @@ function Onboarding({ onSubmit, inviteToken }: { onSubmit: (name: string, emoji:
   return <main className="onboarding"><section className="onboarding-card"><div className="app-logo">둘둘</div><small>{inviteToken ? "초대받은 모임에 들어가기" : "모두의 계획, 추억, 대화를 하나로"}</small><h1>반가워요.<br />사용할 이름을 알려주세요.</h1><p>원하는 별명과 프로필을 직접 고르면 됩니다.</p><div className="onboarding-avatar">{emoji}</div><div className="emoji-picker large">{avatarOptions.map((option) => <button className={emoji === option ? "active" : ""} key={option} onClick={() => setEmoji(option)}>{option}</button>)}</div><form onSubmit={async (event) => { event.preventDefault(); if (!name.trim()) return; setBusy(true); setError(""); try { await onSubmit(name.trim(), emoji); } catch (err) { setError(err instanceof Error ? err.message : "시작하지 못했어요."); } finally { setBusy(false); } }}><input value={name} onChange={(event) => setName(event.target.value)} placeholder="이름 또는 별명" maxLength={30} autoFocus /><button disabled={busy || !name.trim()}>{busy ? "준비 중…" : inviteToken ? "초대 수락하고 시작" : "둘둘 시작하기"}</button></form>{error && <p className="form-error">{error}</p>}</section></main>;
 }
 function EmptyGroups({ user, onCreate }: { user: User; onCreate: () => void }) { return <main className="onboarding"><section className="onboarding-card"><div className="onboarding-avatar">{user.avatar_emoji}</div><small>{user.display_name}님, 준비됐어요.</small><h1>첫 모임을 만들어 볼까요?</h1><p>가족방, 친구방, 회사방처럼 여러 모임을 만들 수 있어요.</p><button className="primary-button giant" onClick={onCreate}><Plus /> 새 모임 만들기</button></section></main>; }
-function GroupSheet({ groups, activeId, onClose, onSelect, onCreate }: { groups: Group[]; activeId: string; onClose: () => void; onSelect: (id: string) => void; onCreate: () => void }) { return <div className="modal-backdrop" onMouseDown={onClose}><section className="bottom-sheet" onMouseDown={(event) => event.stopPropagation()}><header><div><small>모임 이동</small><h2>어디로 갈까요?</h2></div><button onClick={onClose}><X /></button></header><div className="group-list">{groups.map((group) => <button key={group.id} className={group.id === activeId ? "selected" : ""} onClick={() => onSelect(group.id)}><span style={{ background: `${group.color}18`, color: group.color }}>{group.emoji}</span><div><strong>{group.name}</strong><small>{group.member_count}명 · {roleLabel(group.role)}</small></div>{group.id === activeId && <Check />}</button>)}</div><button className="sheet-create" onClick={onCreate}><Plus /> 새 모임 만들기</button></section></div>; }
+function GroupSheet({ groups, activeId, onClose, onSelect, onCreate, onJoinInvite }: { groups: Group[]; activeId: string; onClose: () => void; onSelect: (id: string) => void; onCreate: () => void; onJoinInvite: () => void }) { return <div className="modal-backdrop" onMouseDown={onClose}><section className="bottom-sheet" onMouseDown={(event) => event.stopPropagation()}><header><div><small>모임 이동</small><h2>어디로 갈까요?</h2></div><button onClick={onClose}><X /></button></header><div className="group-list">{groups.map((group) => <button key={group.id} className={group.id === activeId ? "selected" : ""} onClick={() => onSelect(group.id)}><span style={{ background: `${group.color}18`, color: group.color }}>{group.emoji}</span><div><strong>{group.name}</strong><small>{group.member_count}명 · {roleLabel(group.role)}</small></div>{group.id === activeId && <Check />}</button>)}</div><button className="sheet-create" onClick={onJoinInvite}><UserPlus /> 초대받은 모임 추가</button><button className="sheet-create" onClick={onCreate}><Plus /> 새 모임 만들기</button></section></div>; }
+
+function JoinInviteModal({ onClose, onJoin }: { onClose: () => void; onJoin: (value: string) => Promise<void> }) {
+  const [value, setValue] = useState(""); const [busy, setBusy] = useState(false); const [error, setError] = useState("");
+  return <div className="modal-backdrop"><section className="dialog join-invite-dialog"><header><div><small>한 앱에 모임 모으기</small><h2>초대받은 모임 추가</h2></div><button onClick={onClose}><X /></button></header><p>카카오톡에서 받은 초대 링크를 복사해 아래에 붙여 넣으세요. 지금 쓰는 프로필 그대로 모임만 추가됩니다.</p><label>초대 링크<input value={value} onChange={(event) => setValue(event.target.value)} placeholder="https://…?invite=…" autoFocus /></label>{error && <p className="form-error">{error}</p>}<button className="primary-button" disabled={busy || !value.trim()} onClick={async () => { setBusy(true); setError(""); try { await onJoin(value); } catch (cause) { setError(cause instanceof Error ? cause.message : "모임을 추가하지 못했어요."); } finally { setBusy(false); } }}>{busy ? "추가하는 중…" : "이 둘둘에 모임 추가"}</button></section></div>;
+}
 function CreateGroupModal({ onClose, onCreate }: { onClose: () => void; onCreate: (name: string, emoji: string, color: string) => Promise<void> }) {
   const [name, setName] = useState(""); const [emoji, setEmoji] = useState("👥"); const [color, setColor] = useState(groupColors[0]); const [busy, setBusy] = useState(false);
   return <div className="modal-backdrop"><section className="dialog"><header><div><small>새 공간</small><h2>모임 만들기</h2></div><button onClick={onClose}><X /></button></header><label>모임 이름<input value={name} onChange={(event) => setName(event.target.value)} placeholder="예: 우리 가족, 여행 친구" maxLength={40} autoFocus /></label><div className="group-preview" style={{ borderColor: color }}><span>{emoji}</span><strong>{name || "새 모임"}</strong></div><div className="emoji-picker">{groupEmojiOptions.map((option) => <button className={emoji === option ? "active" : ""} key={option} onClick={() => setEmoji(option)}>{option}</button>)}</div><div className="color-picker">{groupColors.map((option) => <button aria-label={option} className={color === option ? "active" : ""} style={{ background: option }} key={option} onClick={() => setColor(option)} />)}</div><button className="primary-button" disabled={!name.trim() || busy} onClick={async () => { setBusy(true); try { await onCreate(name.trim(), emoji, color); } finally { setBusy(false); } }}>{busy ? "만드는 중…" : "모임 만들기"}</button></section></div>;
@@ -665,4 +723,20 @@ function AdminModal({ group, currentUserId, onClose, onRole, onKick }: { group: 
 function AppEnvironmentModal({ preferences, onClose, onSave }: { preferences: AppPreferences; onClose: () => void; onSave: (prefs: AppPreferences) => void }) {
   const [draft, setDraft] = useState(preferences); const set = <K extends keyof AppPreferences>(key: K, value: AppPreferences[K]) => setDraft((current) => ({ ...current, [key]: value }));
   return <div className="modal-backdrop"><section className="dialog"><header><div><small>내 기기 설정</small><h2>앱 환경</h2></div><button onClick={onClose}><X /></button></header><label>화면 테마<select value={draft.theme} onChange={(event) => set("theme", event.target.value as AppPreferences["theme"])}><option value="system">기기 설정 따르기</option><option value="light">밝게</option><option value="dark">어둡게</option></select></label><label>글자 크기<select value={draft.fontScale} onChange={(event) => set("fontScale", event.target.value as AppPreferences["fontScale"])}><option value="small">작게</option><option value="normal">보통</option><option value="large">크게</option></select></label><label>앱을 열 때 첫 화면<select value={draft.startTab} onChange={(event) => set("startTab", event.target.value as Tab)}><option value="home">홈</option><option value="calendar">일정</option><option value="ai">AI</option><option value="records">기록</option><option value="settings">설정</option></select></label><div className="toggle-list"><label><span><strong>애니메이션 줄이기</strong><small>움직임을 최소화합니다.</small></span><input type="checkbox" checked={draft.reduceMotion} onChange={(event) => set("reduceMotion", event.target.checked)} /></label><label><span><strong>공지 소리</strong><small>새 공지를 확인할 때 짧은 소리</small></span><input type="checkbox" checked={draft.sound} onChange={(event) => set("sound", event.target.checked)} /></label><label><span><strong>공지 진동</strong><small>휴대전화가 지원할 때 진동</small></span><input type="checkbox" checked={draft.vibration} onChange={(event) => set("vibration", event.target.checked)} /></label></div><button className="primary-button" onClick={() => onSave(draft)}>앱 환경 저장</button></section></div>;
+}
+function clearPendingInvite() {
+  if (typeof window === "undefined") return;
+  localStorage.removeItem(PENDING_INVITE_KEY);
+  document.cookie = encodeURIComponent(PENDING_INVITE_KEY) + "=; Path=/; Max-Age=0; SameSite=Lax; Secure";
+  const url = new URL(window.location.href); url.searchParams.delete("invite"); window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+}
+function inviteTokenFromText(value: string) {
+  const text = value.trim();
+  if (!text) return "";
+  try { return new URL(text).searchParams.get("invite")?.trim() || ""; } catch { return text.replace(/^.*[?&]invite=/, "").split(/[&#\s]/)[0].trim(); }
+}
+function applicationServerKey(value: string) {
+  const padding = "=".repeat((4 - value.length % 4) % 4);
+  const binary = atob((value + padding).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
 }

@@ -72,10 +72,10 @@ button,input,textarea,select{font:inherit}button{border:0;color:inherit;cursor:p
 
 
 /* iOS/PWA readable text and invitation handoff */
-:root{--muted:#52636e;color-scheme:light}
+:root{--muted:#3f505a;--ink:var(--text);--field:var(--surface);color-scheme:light}
 :root[data-theme="dark"]{--muted:#c4d1d6;color-scheme:dark}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
-body,button,input,textarea,select{color:var(--text);-webkit-font-smoothing:antialiased}
+body,button,input,textarea,select{color:var(--text);-webkit-font-smoothing:auto}
 button:disabled,input:disabled,textarea:disabled{opacity:.72}
 ::placeholder{color:#657782;opacity:1}
 .invite-browser-gate{min-height:100dvh;display:grid;place-items:center;padding:24px;background:linear-gradient(155deg,#e7faf7 0%,#f4f8fb 48%,#eaf0ff 100%);color:#18232c}
@@ -94,3 +94,14 @@ button:disabled,input:disabled,textarea:disabled{opacity:.72}
   :root[data-theme="system"] input,:root[data-theme="system"] textarea,:root[data-theme="system"] select,:root[data-theme="system"] .date-box,:root[data-theme="system"] .response-buttons button{background:#111b20;color:#edf7f7;border-color:#40545e}
   :root[data-theme="system"] ::placeholder{color:#b4c4ca;opacity:1}
 }
+
+/* Stable install/update and one-account multi-group controls */
+.install-banner,.update-banner{position:fixed;z-index:120;top:calc(10px + var(--safe-top));left:50%;transform:translateX(-50%);width:min(520px,calc(100% - 20px));display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:10px;padding:12px 12px 12px 14px;border:1px solid #bfdedc;border-radius:18px;background:#fff;color:#18232c;box-shadow:0 14px 38px rgba(18,54,66,.22)}
+.update-banner{grid-template-columns:1fr auto;background:#effaf9}.install-banner>div,.update-banner>div{min-width:0;display:flex;align-items:center;gap:10px}.install-banner svg,.update-banner svg{width:22px;color:var(--teal);flex:0 0 auto}.install-banner span,.update-banner span{min-width:0}.install-banner strong,.install-banner small,.update-banner strong,.update-banner small{display:block}.install-banner small,.update-banner small{margin-top:3px;color:#3f505a;font-size:.72rem;font-weight:700}.install-banner>button:not(.banner-close),.update-banner>button{padding:10px 13px;border-radius:12px;background:var(--teal);color:#fff;font-weight:900}.banner-close{width:34px;height:34px;border-radius:11px;background:#eef4f5;display:grid;place-items:center}.banner-close svg{width:16px;color:#3f505a}
+.join-invite-dialog>p{margin:0 0 16px;padding:13px;border-radius:14px;background:#eef8f8;color:#344851;font-size:.82rem;font-weight:650;line-height:1.6}.join-invite-dialog .primary-button{margin-top:15px}
+.sheet-create{display:flex;align-items:center;justify-content:center;gap:7px}.sheet-create svg{width:18px}
+@media(max-width:430px){.install-banner,.update-banner{grid-template-columns:1fr auto}.install-banner .banner-close{position:absolute;right:-4px;top:-8px;width:28px;height:28px}.install-banner strong,.update-banner strong{font-size:.8rem}.install-banner small,.update-banner small{font-size:.68rem}}
+
+/* iPhone Safari keeps very small gray text readable */
+small,.bottom-nav button,.member small,.record-body small,.notice-list small,.admin-copy span{font-weight:700}
+.page-heading p,.event-copy p,.record-body p,.notice-list p,.about-card p{color:#3f505a}

@@ -19,7 +19,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     return new Response(object.body, {
       headers: {
         "content-type": row.content_type || object.httpMetadata?.contentType || "image/jpeg",
-        "cache-control": "private, max-age=3600",
+        "cache-control": "private, no-store, max-age=0",
         "x-content-type-options": "nosniff",
       },
     });

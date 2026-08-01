@@ -106,3 +106,12 @@ export const noticeReads = sqliteTable("notice_reads_v3", {
   userId: text("user_id").notNull(),
   readAt: text("read_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 }, (table) => [primaryKey({ columns: [table.groupId, table.userId] })]);
+
+export const pushSubscriptions = sqliteTable("push_subscriptions_v3", {
+  endpoint: text("endpoint").primaryKey(),
+  userId: text("user_id").notNull(),
+  p256dh: text("p256dh").notNull(),
+  auth: text("auth").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [index("push_subscriptions_user_idx").on(table.userId)]);

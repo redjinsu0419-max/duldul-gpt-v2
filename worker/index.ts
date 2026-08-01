@@ -15,6 +15,8 @@ interface Env {
   GROQ_API_KEY?: string;
   OPENROUTER_API_KEY?: string;
   LLAMA_MODEL?: string;
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
   IMAGES: {
     input(stream: ReadableStream): {
       transform(options: Record<string, unknown>): {
@@ -41,6 +43,8 @@ const runtime = globalThis as typeof globalThis & {
   __DULDUL_GROQ_API_KEY__?: string;
   __DULDUL_OPENROUTER_API_KEY__?: string;
   __DULDUL_LLAMA_MODEL__?: string;
+  __DULDUL_VAPID_PUBLIC_KEY__?: string;
+  __DULDUL_VAPID_PRIVATE_KEY__?: string;
 };
 
 // Image security config. SVG sources with .svg extension auto-skip the
@@ -62,6 +66,8 @@ const worker = {
     runtime.__DULDUL_GROQ_API_KEY__ = env.GROQ_API_KEY;
     runtime.__DULDUL_OPENROUTER_API_KEY__ = env.OPENROUTER_API_KEY;
     runtime.__DULDUL_LLAMA_MODEL__ = env.LLAMA_MODEL;
+    runtime.__DULDUL_VAPID_PUBLIC_KEY__ = env.VAPID_PUBLIC_KEY;
+    runtime.__DULDUL_VAPID_PRIVATE_KEY__ = env.VAPID_PRIVATE_KEY;
     const url = new URL(request.url);
 
     if (url.pathname === "/_vinext/image") {

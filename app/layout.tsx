@@ -5,7 +5,14 @@ import ClientErrorBoundary from "./ClientErrorBoundary";
 export const metadata: Metadata = {
   title: "둘둘 | 여러 모임을 한곳에",
   description: "가족, 친구, 동료 모임의 일정과 추억, AI 대화를 한곳에 모으는 앱",
-  other: { "codex-preview": "development" },
+  openGraph: {
+    title: "둘둘 | 여러 모임을 한곳에",
+    description: "동창, 가족, 단체 모임을 앱 하나에서 편하게 오가세요.",
+    type: "website",
+    locale: "ko_KR",
+    images: [{ url: "/og.png", width: 1743, height: 909, alt: "여러 모임이 하나로 연결되는 둘둘" }],
+  },
+  twitter: { card: "summary_large_image", images: ["/og.png"] },
   icons: {
     icon: [
       { url: "/icon-192.png", sizes: "192x192", type: "image/png" },

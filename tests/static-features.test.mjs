@@ -4,10 +4,11 @@ import test from "node:test";
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 
-test("Codespaces host and secret bindings are configured", async () => {
+test("development host and secret bindings are configured", async () => {
   const vite = await read("vite.config.ts");
   assert.match(vite, /allowedHosts:\s*true/);
-  for (const key of ["GEMINI_API_KEY", "GROQ_API_KEY", "TMAP_APP_KEY"]) assert.match(vite, new RegExp(key));
+  const worker = await read("worker/index.ts");
+  for (const key of ["GEMINI_API_KEY", "GROQ_API_KEY", "TMAP_APP_KEY"]) assert.match(worker, new RegExp(key));
 });
 
 test("AI providers expose health and do not hide provider failures", async () => {
@@ -15,7 +16,7 @@ test("AI providers expose health and do not hide provider failures", async () =>
   assert.match(route, /export async function GET/);
   assert.match(route, /providers/);
   const runtime = await read("lib/runtime.ts");
-  assert.match(runtime, /gemini-2\.5-flash/);
+  assert.match(runtime, /gemini-3\.6-flash/);
   assert.match(runtime, /llama-3\.3-70b-versatile/);
 });
 
@@ -41,7 +42,21 @@ test("system notice handoff and private record images are guarded", async () => 
   assert.match(manifest, /icon-512\.png/);
   const fileRoute = await read("app/api/records/file/[id]/route.ts");
   assert.match(fileRoute, /group_members_v3/);
-  assert.match(fileRoute, /cache-control": "private/);
+  assert.match(fileRoute, /cache-control": "private, no-store/);
+});
+
+test("stable install, update, multi-group invite and real push are wired", async () => {
+  const hosting = JSON.parse(await read(".openai/hosting.json"));
+  assert.equal(hosting.r2, "BUCKET");
+  const page = await read("app/page.tsx");
+  for (const feature of ["beforeinstallprompt", "SKIP_WAITING", "JoinInviteModal", "pushManager.subscribe", "초대받은 모임 추가"]) assert.match(page, new RegExp(feature));
+  const serviceWorker = await read("public/sw.js");
+  assert.match(serviceWorker, /addEventListener\("push"/);
+  assert.match(serviceWorker, /SKIP_WAITING/);
+  const pushRoute = await read("app/api/push/route.ts");
+  assert.match(pushRoute, /savePushSubscription/);
+  const appRoute = await read("app/api/app/route.ts");
+  assert.match(appRoute, /sendGroupPush/);
 });
 
 test("secrets and heavy folders are excluded", async () => {
