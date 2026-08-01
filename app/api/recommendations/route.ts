@@ -186,9 +186,10 @@ export async function GET(request: Request) {
     const rawLat = user?.home_lat; const rawLon = user?.home_lon;
     const lat = rawLat === null || rawLat === undefined || rawLat === "" ? Number.NaN : Number(rawLat);
     const lon = rawLon === null || rawLon === undefined || rawLon === "" ? Number.NaN : Number(rawLon);
+    const homeAddress = clean(user?.home_address, 160);
     let interests: string[] = ["레저", "커피", "식사", "핫플"];
     try { const parsed = JSON.parse(String(group?.interests || "[]")); if (Array.isArray(parsed) && parsed.length) interests = parsed.slice(0, 4); } catch { /* defaults */ }
-    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+    if (!homeAddress || !Number.isFinite(lat) || !Number.isFinite(lon)) {
       return Response.json({ needsLocation: true, interests, recommendations: [] });
     }
     const secrets = await appSecrets();
@@ -199,7 +200,7 @@ export async function GET(request: Request) {
     const searches = await Promise.all(interests.map((interest) => useKakao
       ? searchKakao(interest, lat, lon, secrets.kakaoRestApiKey).catch(() => [])
       : useNaver
-        ? searchNaver(interest, String(user?.home_address || ""), secrets.naverClientId, secrets.naverClientSecret).catch(() => [])
+        ? searchNaver(interest, homeAddress, secrets.naverClientId, secrets.naverClientSecret).catch(() => [])
         : searchTmap(interest, lat, lon, secrets.tmap).catch(() => [])));
     const unique = new Map<string, Poi>();
     searches.forEach((items) => items.forEach((poi) => { const key = `${poi.name}-${poi.lat.toFixed(5)}-${poi.lon.toFixed(5)}`; if (!unique.has(key)) unique.set(key, poi); }));
