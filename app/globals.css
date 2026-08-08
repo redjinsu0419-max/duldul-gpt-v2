@@ -96,6 +96,44 @@ button:disabled,input:disabled,textarea:disabled{opacity:.72}
   :root[data-theme="system"] ::placeholder{color:#b4c4ca;opacity:1}
 }
 
+/* iPhone system dark mode: never leave light menu tiles with light text. */
+:root[data-theme="dark"] .quick-grid button,
+:root[data-theme="dark"] .segment button.active,
+:root[data-theme="dark"] .round-action,
+:root[data-theme="dark"] .member p,
+:root[data-theme="dark"] .group-message-avatar,
+:root[data-theme="dark"] .group-message:not(.mine) p,
+:root[data-theme="dark"] .ai-answer,
+:root[data-theme="dark"] .recommend-grid article,
+:root[data-theme="dark"] .event-date{
+  background:#1b272e;
+  color:#edf7f7;
+  border-color:#40545e;
+}
+:root[data-theme="dark"] .quick-grid span,
+:root[data-theme="dark"] .segment button,
+:root[data-theme="dark"] .member strong,
+:root[data-theme="dark"] .event-row h3{color:#edf7f7}
+@media(prefers-color-scheme:dark){
+  :root[data-theme="system"] .quick-grid button,
+  :root[data-theme="system"] .segment button.active,
+  :root[data-theme="system"] .round-action,
+  :root[data-theme="system"] .member p,
+  :root[data-theme="system"] .group-message-avatar,
+  :root[data-theme="system"] .group-message:not(.mine) p,
+  :root[data-theme="system"] .ai-answer,
+  :root[data-theme="system"] .recommend-grid article,
+  :root[data-theme="system"] .event-date{
+    background:#1b272e;
+    color:#edf7f7;
+    border-color:#40545e;
+  }
+  :root[data-theme="system"] .quick-grid span,
+  :root[data-theme="system"] .segment button,
+  :root[data-theme="system"] .member strong,
+  :root[data-theme="system"] .event-row h3{color:#edf7f7}
+}
+
 /* Stable install/update and one-account multi-group controls */
 .install-banner,.update-banner{position:fixed;z-index:120;top:calc(10px + var(--safe-top));left:50%;transform:translateX(-50%);width:min(520px,calc(100% - 20px));display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:10px;padding:12px 12px 12px 14px;border:1px solid #bfdedc;border-radius:18px;background:#fff;color:#18232c;box-shadow:0 14px 38px rgba(18,54,66,.22)}
 .update-banner{grid-template-columns:1fr auto;background:#effaf9}.install-banner>div,.update-banner>div{min-width:0;display:flex;align-items:center;gap:10px}.install-banner svg,.update-banner svg{width:22px;color:var(--teal);flex:0 0 auto}.install-banner span,.update-banner span{min-width:0}.install-banner strong,.install-banner small,.update-banner strong,.update-banner small{display:block}.install-banner small,.update-banner small{margin-top:3px;color:#3f505a;font-size:.72rem;font-weight:700}.install-banner>button:not(.banner-close),.update-banner>button{padding:10px 13px;border-radius:12px;background:var(--teal);color:#fff;font-weight:900}.banner-close{width:34px;height:34px;border-radius:11px;background:#eef4f5;display:grid;place-items:center}.banner-close svg{width:16px;color:#3f505a}
