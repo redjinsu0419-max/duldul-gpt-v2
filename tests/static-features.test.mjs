@@ -59,6 +59,18 @@ test("system notice handoff and private record images are guarded", async () => 
   assert.match(fileRoute, /cache-control": "private, no-store/);
 });
 
+test("chat and photo uploads notify members and record photos open full screen", async () => {
+  const chatRoute = await read("app/api/group-chat/route.ts");
+  const recordsRoute = await read("app/api/records/route.ts");
+  const page = await read("app/page.tsx");
+  assert.match(chatRoute, /sendGroupPush/);
+  assert.match(chatRoute, /\?tab=chat/);
+  assert.match(recordsRoute, /sendGroupPush/);
+  assert.match(recordsRoute, /\?tab=records/);
+  assert.match(page, /photo-lightbox/);
+  assert.match(page, /setOpenPhoto\(item\)/);
+});
+
 test("stable install, update, multi-group invite and real push are wired", async () => {
   const hosting = JSON.parse(await read(".openai/hosting.json"));
   assert.equal(hosting.r2, "BUCKET");
@@ -67,6 +79,8 @@ test("stable install, update, multi-group invite and real push are wired", async
   const serviceWorker = await read("public/sw.js");
   assert.match(serviceWorker, /addEventListener\("push"/);
   assert.match(serviceWorker, /SKIP_WAITING/);
+  assert.match(serviceWorker, /install[\s\S]*skipWaiting/);
+  assert.match(page, /registration\.waiting\.postMessage\(\{ type: "SKIP_WAITING" \}\)/);
   const pushRoute = await read("app/api/push/route.ts");
   assert.match(pushRoute, /savePushSubscription/);
   const push = await read("lib/push.ts");

@@ -1,4 +1,5 @@
 import { database } from "../../../lib/runtime";
+import { sendGroupPush } from "../../../lib/push";
 
 function clean(value: unknown, max = 500) { return String(value ?? "").trim().slice(0, max); }
 function error(message: string, status = 400) { return Response.json({ error: message }, { status }); }
@@ -51,6 +52,15 @@ export async function POST(request: Request) {
     if (!text) return error("메시지를 입력해 주세요.");
     if (!await isMember(groupId, userId)) return error("이 모임에 메시지를 보낼 수 없어요.", 403);
     await database().prepare("INSERT INTO group_chat_messages_v3(group_id,user_id,body) VALUES(?,?,?)").bind(groupId, userId, text).run();
+    const context = await database().prepare(`SELECT g.name AS group_name,u.display_name
+      FROM groups_v3 g JOIN users_v3 u ON u.id=? WHERE g.id=?`).bind(userId, groupId)
+      .first<{ group_name: string; display_name: string }>();
+    await sendGroupPush(groupId, userId, {
+      title: `${context?.group_name || "둘둘"} 새 채팅`,
+      body: `${context?.display_name || "모임원"}: ${text}`,
+      url: "/?tab=chat",
+      tag: `duldul-chat-${groupId}`,
+    }).catch((pushError) => console.warn("채팅 푸시를 보내지 못했어요.", pushError));
     return Response.json({ messages: await listMessages(groupId) }, { status: 201 });
   } catch (err) { return error(err instanceof Error ? err.message : "메시지를 보내지 못했어요.", 500); }
 }

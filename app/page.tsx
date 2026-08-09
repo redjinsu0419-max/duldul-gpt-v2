@@ -245,10 +245,12 @@ export default function DuldulApp() {
     const onInstallPrompt = (event: Event) => { event.preventDefault(); setInstallPrompt(event as InstallPromptEvent); };
     window.addEventListener("beforeinstallprompt", onInstallPrompt);
     if ("serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js").then((registration) => {
-      if (registration.waiting) setWaitingWorker(registration.waiting);
+      if (registration.waiting) registration.waiting.postMessage({ type: "SKIP_WAITING" });
       registration.addEventListener("updatefound", () => {
         const worker = registration.installing;
-        worker?.addEventListener("statechange", () => { if (worker.state === "installed" && navigator.serviceWorker.controller) setWaitingWorker(worker); });
+        worker?.addEventListener("statechange", () => {
+          if (worker.state === "installed" && navigator.serviceWorker.controller) worker.postMessage({ type: "SKIP_WAITING" });
+        });
       });
       void registration.update();
     }).catch(() => undefined);
@@ -667,8 +669,17 @@ function GroqAiView({ group, user }: { group: Group; user: User }) {
 
 
 function RecordsView({ records, user, onAdd, onDelete }: { records: RecordItem[]; user: User; onAdd: () => void; onDelete: (id: string) => void }) {
-  const [filter, setFilter] = useState<"all" | "photo" | "text">("all"); const shown = filter === "all" ? records : records.filter((item) => item.type === filter);
-  return <div className="page records-page"><header className="page-heading"><div><small>사진과 이야기</small><h1>기록</h1></div><button className="round-action" onClick={onAdd}><Plus /></button></header><div className="segment"><button className={filter === "all" ? "active" : ""} onClick={() => setFilter("all")}>전체</button><button className={filter === "photo" ? "active" : ""} onClick={() => setFilter("photo")}>사진</button><button className={filter === "text" ? "active" : ""} onClick={() => setFilter("text")}>타임라인</button></div><div className="record-grid">{shown.map((item) => <article className={`record-card card ${item.type}`} key={item.id}>{item.type === "photo" && <img src={`/api/records/file/${item.id}?userId=${encodeURIComponent(user.id)}&v=${encodeURIComponent(item.created_at)}`} alt={item.title} />}<div className="record-body"><header><span>{item.avatar_emoji}</span><div><strong>{item.title}</strong><small>{item.display_name} · {prettyDate(item.created_at.slice(0, 10))}</small></div>{item.user_id === user.id && <button onClick={() => onDelete(item.id)}><Trash2 /></button>}</header>{item.body && <p>{item.body}</p>}</div></article>)}{!shown.length && <div className="records-empty"><ImageIcon /><strong>아직 기록이 없어요.</strong><p>첫 사진이나 이야기를 남겨보세요.</p><button onClick={onAdd}><Plus /> 기록 추가</button></div>}</div></div>;
+  const [filter, setFilter] = useState<"all" | "photo" | "text">("all");
+  const [openPhoto, setOpenPhoto] = useState<RecordItem | null>(null);
+  const shown = filter === "all" ? records : records.filter((item) => item.type === filter);
+  useEffect(() => {
+    if (!openPhoto) return;
+    const close = (event: KeyboardEvent) => { if (event.key === "Escape") setOpenPhoto(null); };
+    document.addEventListener("keydown", close);
+    return () => document.removeEventListener("keydown", close);
+  }, [openPhoto]);
+  const photoUrl = (item: RecordItem) => `/api/records/file/${item.id}?userId=${encodeURIComponent(user.id)}&v=${encodeURIComponent(item.created_at)}`;
+  return <div className="page records-page"><header className="page-heading"><div><small>사진과 이야기</small><h1>기록</h1></div><button className="round-action" onClick={onAdd}><Plus /></button></header><div className="segment"><button className={filter === "all" ? "active" : ""} onClick={() => setFilter("all")}>전체</button><button className={filter === "photo" ? "active" : ""} onClick={() => setFilter("photo")}>사진</button><button className={filter === "text" ? "active" : ""} onClick={() => setFilter("text")}>타임라인</button></div><div className="record-grid">{shown.map((item) => <article className={`record-card card ${item.type}`} key={item.id}>{item.type === "photo" && <button className="record-photo-button" onClick={() => setOpenPhoto(item)} aria-label={`${item.title} 사진 크게 보기`}><img src={photoUrl(item)} alt={item.title} /></button>}<div className="record-body"><header><span>{item.avatar_emoji}</span><div><strong>{item.title}</strong><small>{item.display_name} · {prettyDate(item.created_at.slice(0, 10))}</small></div>{item.user_id === user.id && <button onClick={() => onDelete(item.id)}><Trash2 /></button>}</header>{item.body && <p>{item.body}</p>}</div></article>)}{!shown.length && <div className="records-empty"><ImageIcon /><strong>아직 기록이 없어요.</strong><p>첫 사진이나 이야기를 남겨보세요.</p><button onClick={onAdd}><Plus /> 기록 추가</button></div>}</div>{openPhoto && <div className="photo-lightbox" role="dialog" aria-modal="true" aria-label={`${openPhoto.title} 사진 크게 보기`} onClick={() => setOpenPhoto(null)}><button className="photo-lightbox-close" onClick={() => setOpenPhoto(null)} aria-label="사진 닫기"><X /></button><img src={photoUrl(openPhoto)} alt={openPhoto.title} onClick={(event) => event.stopPropagation()} /></div>}</div>;
 }
 
 

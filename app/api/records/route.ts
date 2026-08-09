@@ -1,4 +1,5 @@
 import { bucket, database } from "../../../lib/runtime";
+import { sendGroupPush } from "../../../lib/push";
 
 function clean(value: unknown, max = 120) {
   return String(value ?? "").trim().slice(0, max);
@@ -78,6 +79,15 @@ export async function POST(request: Request) {
       await database().prepare(`INSERT INTO records_v3
         (id,group_id,user_id,type,title,object_key,content_type) VALUES(?,?,?,'photo',?,?,?)`)
         .bind(id, groupId, userId, title || "사진 기록", objectKey, contentType).run();
+      const context = await database().prepare(`SELECT g.name AS group_name,u.display_name
+        FROM groups_v3 g JOIN users_v3 u ON u.id=? WHERE g.id=?`).bind(userId, groupId)
+        .first<{ group_name: string; display_name: string }>();
+      await sendGroupPush(groupId, userId, {
+        title: `${context?.group_name || "둘둘"} 새 사진`,
+        body: `${context?.display_name || "모임원"}님이 ${title || "사진"}을 올렸어요.`,
+        url: "/?tab=records",
+        tag: `duldul-photo-${groupId}`,
+      }).catch((pushError) => console.warn("사진 푸시를 보내지 못했어요.", pushError));
       return Response.json(await list(groupId), { status: 201 });
     }
     return bad("기록 종류를 확인해 주세요.");
