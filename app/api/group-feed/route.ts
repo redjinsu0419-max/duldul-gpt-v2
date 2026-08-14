@@ -1,4 +1,5 @@
 import { database } from "../../../lib/runtime";
+import { sendGroupPush } from "../../../lib/push";
 
 function clean(value: unknown, max = 120) {
   return String(value ?? "").trim().slice(0, max);
@@ -110,6 +111,15 @@ export async function POST(request: Request) {
       const note = clean(body.body, 160);
       if (!note) return bad("한 줄을 입력해 주세요.");
       await db.prepare("INSERT INTO group_notes_v3(group_id,user_id,body) VALUES(?,?,?)").bind(groupId, userId, note).run();
+      const context = await db.prepare(`SELECT g.name AS group_name,u.display_name
+        FROM groups_v3 g JOIN users_v3 u ON u.id=? WHERE g.id=?`).bind(userId, groupId)
+        .first<{ group_name: string; display_name: string }>();
+      await sendGroupPush(groupId, userId, "note", {
+        title: `${context?.group_name || "둘둘"} 새 한마디`,
+        body: `${context?.display_name || "모임원"}님: ${note}`,
+        url: "/?tab=home",
+        tag: `duldul-note-${groupId}`,
+      }).catch((pushError) => console.warn("한마디 푸시를 보내지 못했어요.", pushError));
       return Response.json(await load(groupId), { status: 201 });
     }
     if (action === "deleteNote") {

@@ -112,6 +112,11 @@ export const pushSubscriptions = sqliteTable("push_subscriptions_v3", {
   userId: text("user_id").notNull(),
   p256dh: text("p256dh").notNull(),
   auth: text("auth").notNull(),
+  enabled: integer("enabled").notNull().default(1),
+  noticeEnabled: integer("notice_enabled").notNull().default(1),
+  photoEnabled: integer("photo_enabled").notNull().default(1),
+  noteEnabled: integer("note_enabled").notNull().default(1),
+  chatEnabled: integer("chat_enabled").notNull().default(1),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
   updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 }, (table) => [index("push_subscriptions_user_idx").on(table.userId)]);

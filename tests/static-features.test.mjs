@@ -45,9 +45,9 @@ test("requested member, notice, invite, status and recommendation features exist
 });
 
 
-test("system notice handoff and private record images are guarded", async () => {
+test("system notification handling and private record images are guarded", async () => {
   const page = await read("app/page.tsx");
-  assert.match(page, /DULDUL_NOTICE/);
+  assert.match(page, /NotificationOptInModal/);
   assert.match(page, /records\/file\/\$\{item\.id\}\?userId=/);
   const worker = await read("public/sw.js");
   assert.match(worker, /addEventListener\("message"/);
@@ -59,14 +59,17 @@ test("system notice handoff and private record images are guarded", async () => 
   assert.match(fileRoute, /cache-control": "private, no-store/);
 });
 
-test("chat and photo uploads notify members and record photos open full screen", async () => {
+test("notice, photo, note and chat alerts are configurable and photos open full screen", async () => {
   const chatRoute = await read("app/api/group-chat/route.ts");
   const recordsRoute = await read("app/api/records/route.ts");
+  const feedRoute = await read("app/api/group-feed/route.ts");
   const page = await read("app/page.tsx");
-  assert.match(chatRoute, /sendGroupPush/);
+  assert.match(chatRoute, /sendGroupPush\(groupId, userId, "chat"/);
   assert.match(chatRoute, /\?tab=chat/);
-  assert.match(recordsRoute, /sendGroupPush/);
+  assert.match(recordsRoute, /sendGroupPush\(groupId, userId, "photo"/);
   assert.match(recordsRoute, /\?tab=records/);
+  assert.match(feedRoute, /sendGroupPush\(groupId, userId, "note"/);
+  for (const label of ["공지", "사진", "한마디", "채팅"]) assert.match(page, new RegExp(label));
   assert.match(page, /photo-lightbox/);
   assert.match(page, /setOpenPhoto\(item\)/);
 });
@@ -83,11 +86,15 @@ test("stable install, update, multi-group invite and real push are wired", async
   assert.match(page, /registration\.waiting\.postMessage\(\{ type: "SKIP_WAITING" \}\)/);
   const pushRoute = await read("app/api/push/route.ts");
   assert.match(pushRoute, /savePushSubscription/);
+  assert.match(pushRoute, /updatePushPreferences/);
   const push = await read("lib/push.ts");
   assert.match(push, /generateVAPIDKeys/);
   assert.match(push, /push_config_v3/);
+  for (const column of ["notice_enabled", "photo_enabled", "note_enabled", "chat_enabled"]) assert.match(push, new RegExp(column));
   const appRoute = await read("app/api/app/route.ts");
-  assert.match(appRoute, /sendGroupPush/);
+  assert.match(appRoute, /sendGroupPush\(groupId, userId, "notice"/);
+  const pushPreferencesMigration = await read("drizzle/0008_push_preferences.sql");
+  assert.match(pushPreferencesMigration, /ALTER TABLE `push_subscriptions_v3`/);
 });
 
 test("legacy users can move to the stable app with their identity and data", async () => {

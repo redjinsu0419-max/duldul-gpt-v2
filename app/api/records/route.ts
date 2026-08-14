@@ -82,7 +82,7 @@ export async function POST(request: Request) {
       const context = await database().prepare(`SELECT g.name AS group_name,u.display_name
         FROM groups_v3 g JOIN users_v3 u ON u.id=? WHERE g.id=?`).bind(userId, groupId)
         .first<{ group_name: string; display_name: string }>();
-      await sendGroupPush(groupId, userId, {
+      await sendGroupPush(groupId, userId, "photo", {
         title: `${context?.group_name || "둘둘"} 새 사진`,
         body: `${context?.display_name || "모임원"}님이 ${title || "사진"}을 올렸어요.`,
         url: "/?tab=records",

@@ -6,6 +6,40 @@ export type StoredPushSubscription = {
   keys: { p256dh: string; auth: string };
 };
 
+export type PushCategory = "notice" | "photo" | "note" | "chat";
+export type PushPreferences = {
+  enabled: boolean;
+  notice: boolean;
+  photo: boolean;
+  note: boolean;
+  chat: boolean;
+};
+
+export const defaultPushPreferences: PushPreferences = {
+  enabled: true,
+  notice: true,
+  photo: true,
+  note: true,
+  chat: true,
+};
+
+function bool(value: unknown, fallback = true) {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "number") return value !== 0;
+  return fallback;
+}
+
+export function normalizePushPreferences(value: unknown): PushPreferences {
+  const input = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  return {
+    enabled: bool(input.enabled),
+    notice: bool(input.notice),
+    photo: bool(input.photo),
+    note: bool(input.note),
+    chat: bool(input.chat),
+  };
+}
+
 export async function ensurePushTable() {
   const db = database();
   await db.batch([
@@ -14,6 +48,11 @@ export async function ensurePushTable() {
       user_id TEXT NOT NULL,
       p256dh TEXT NOT NULL,
       auth TEXT NOT NULL,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      notice_enabled INTEGER NOT NULL DEFAULT 1,
+      photo_enabled INTEGER NOT NULL DEFAULT 1,
+      note_enabled INTEGER NOT NULL DEFAULT 1,
+      chat_enabled INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`),
@@ -57,6 +96,33 @@ export async function savePushSubscription(userId: string, subscription: StoredP
     ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id,p256dh=excluded.p256dh,
       auth=excluded.auth,updated_at=CURRENT_TIMESTAMP`)
     .bind(subscription.endpoint, userId, subscription.keys.p256dh, subscription.keys.auth).run();
+  return getPushPreferences(userId, subscription.endpoint);
+}
+
+export async function getPushPreferences(userId: string, endpoint: string) {
+  await ensurePushTable();
+  const row = await database().prepare(`SELECT enabled,notice_enabled,photo_enabled,note_enabled,chat_enabled
+    FROM push_subscriptions_v3 WHERE endpoint=? AND user_id=?`).bind(endpoint, userId).first<{
+      enabled: number; notice_enabled: number; photo_enabled: number; note_enabled: number; chat_enabled: number;
+    }>();
+  if (!row) return defaultPushPreferences;
+  return {
+    enabled: Boolean(row.enabled),
+    notice: Boolean(row.notice_enabled),
+    photo: Boolean(row.photo_enabled),
+    note: Boolean(row.note_enabled),
+    chat: Boolean(row.chat_enabled),
+  } satisfies PushPreferences;
+}
+
+export async function updatePushPreferences(userId: string, endpoint: string, value: unknown) {
+  await ensurePushTable();
+  const preferences = normalizePushPreferences(value);
+  await database().prepare(`UPDATE push_subscriptions_v3 SET enabled=?,notice_enabled=?,photo_enabled=?,note_enabled=?,chat_enabled=?,updated_at=CURRENT_TIMESTAMP
+    WHERE endpoint=? AND user_id=?`).bind(
+      Number(preferences.enabled), Number(preferences.notice), Number(preferences.photo), Number(preferences.note), Number(preferences.chat), endpoint, userId,
+    ).run();
+  return preferences;
 }
 
 export async function removePushSubscription(endpoint: string) {
@@ -64,19 +130,25 @@ export async function removePushSubscription(endpoint: string) {
   await database().prepare("DELETE FROM push_subscriptions_v3 WHERE endpoint=?").bind(endpoint).run();
 }
 
-export async function sendGroupPush(groupId: string, excludeUserId: string, payload: Record<string, unknown>) {
+export async function sendGroupPush(groupId: string, excludeUserId: string, category: PushCategory, payload: Record<string, unknown>) {
   const config = await pushConfig();
   await ensurePushTable();
   webpush.setVapidDetails(config.subject, config.publicKey, config.privateKey);
+  const preferenceColumn = {
+    notice: "notice_enabled",
+    photo: "photo_enabled",
+    note: "note_enabled",
+    chat: "chat_enabled",
+  }[category];
   const rows = await database().prepare(`SELECT DISTINCT p.endpoint,p.p256dh,p.auth
     FROM push_subscriptions_v3 p JOIN group_members_v3 m ON m.user_id=p.user_id
-    WHERE m.group_id=? AND p.user_id<>?`).bind(groupId, excludeUserId).all<{
+    WHERE m.group_id=? AND p.user_id<>? AND p.enabled=1 AND p.${preferenceColumn}=1`).bind(groupId, excludeUserId).all<{
       endpoint: string; p256dh: string; auth: string;
     }>();
   const subscriptions = (rows.results || []) as Array<{ endpoint: string; p256dh: string; auth: string }>;
   await Promise.all(subscriptions.map(async (row) => {
     try {
-      await webpush.sendNotification({ endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } }, JSON.stringify(payload));
+      await webpush.sendNotification({ endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } }, JSON.stringify({ ...payload, category }));
     } catch (cause) {
       const statusCode = (cause as { statusCode?: number }).statusCode;
       if (statusCode === 404 || statusCode === 410) await removePushSubscription(row.endpoint);

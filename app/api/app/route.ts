@@ -347,7 +347,7 @@ export async function POST(request: Request) {
       await db.prepare("INSERT INTO group_notices_v3(group_id,author_id,title,body) VALUES(?,?,?,?)")
         .bind(groupId, userId, title, text).run();
       const group = await db.prepare("SELECT name FROM groups_v3 WHERE id=?").bind(groupId).first<{ name: string }>();
-      await sendGroupPush(groupId, userId, {
+      await sendGroupPush(groupId, userId, "notice", {
         title: `${group?.name || "둘둘"} 새 공지`, body: title, url: "/?tab=home", tag: `duldul-${groupId}`,
       }).catch((error) => console.warn("공지 푸시를 보내지 못했어요.", error));
       return Response.json(await loadApp(userId), { status: 201 });

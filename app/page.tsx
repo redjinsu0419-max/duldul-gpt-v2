@@ -52,6 +52,9 @@ type AppPreferences = {
   theme: "system" | "light" | "dark"; fontScale: "small" | "normal" | "large"; startTab: Tab;
   reduceMotion: boolean; sound: boolean; vibration: boolean;
 };
+type PushPreferences = {
+  enabled: boolean; notice: boolean; photo: boolean; note: boolean; chat: boolean;
+};
 type InstallPromptEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: "accepted" | "dismissed" }> };
 
 
@@ -61,6 +64,7 @@ const groupColors = ["#11a6a2", "#3977e8", "#8a62d6", "#f06f61", "#ef9a32", "#2d
 const interestOptions = ["레저", "커피", "식사", "핫플", "여행", "축제", "아이와", "드라이브"];
 const responseLabel = { going: "참석", pending: "미정", declined: "불참" } as const;
 const defaultPreferences: AppPreferences = { theme: "system", fontScale: "normal", startTab: "home", reduceMotion: false, sound: false, vibration: true };
+const defaultPushPreferences: PushPreferences = { enabled: true, notice: true, photo: true, note: true, chat: true };
 
 
 function localDate(date = new Date()) {
@@ -222,6 +226,9 @@ export default function DuldulApp() {
   const [inviteUrl, setInviteUrl] = useState("");
   const [inviteExpiry, setInviteExpiry] = useState(7);
   const [notificationOpen, setNotificationOpen] = useState(false);
+  const [notificationPromptOpen, setNotificationPromptOpen] = useState(false);
+  const [notificationPermission, setNotificationPermission] = useState<NotificationPermission | "unsupported">("unsupported");
+  const [pushPreferences, setPushPreferences] = useState<PushPreferences>(defaultPushPreferences);
   const [adminOpen, setAdminOpen] = useState(false);
   const [environmentOpen, setEnvironmentOpen] = useState(false);
   const [joinInviteOpen, setJoinInviteOpen] = useState(false);
@@ -236,6 +243,7 @@ export default function DuldulApp() {
 
   useEffect(() => {
     const prefs = loadPreferences();
+    setNotificationPermission("Notification" in window ? Notification.permission : "unsupported");
     const requestedTab = new URLSearchParams(window.location.search).get("tab") as Tab | null;
     const firstTab = requestedTab && ["home", "calendar", "chat", "ai", "records", "settings"].includes(requestedTab) ? requestedTab : prefs.startTab;
     setPreferences(prefs); setTab(firstTab); applyPreferences(prefs);
@@ -351,26 +359,33 @@ export default function DuldulApp() {
   useEffect(() => {
     if (!activeGroup) return;
     const previous = previousUnread.current[activeGroup.id] ?? activeGroup.unread_notice_count;
-    if (activeGroup.unread_notice_count > previous) {
+    if (activeGroup.unread_notice_count > previous && pushPreferences.enabled && pushPreferences.notice) {
       if (preferences.vibration && navigator.vibrate) navigator.vibrate([80, 50, 80]);
       if (preferences.sound) beep();
-      const newest = activeGroup.notices?.[0];
-      if (newest && typeof Notification !== "undefined" && Notification.permission === "granted") {
-        const payload = { type: "DULDUL_NOTICE", title: `${activeGroup.name} 새 공지`, body: newest.title, url: window.location.href, vibrate: preferences.vibration };
-        void navigator.serviceWorker?.ready.then((registration) => {
-          registration.active?.postMessage(payload);
-        }).catch(() => {
-          try { new Notification(payload.title, { body: payload.body, icon: "/icon-192.png" }); } catch { /* unsupported */ }
-        });
-      }
     }
     previousUnread.current[activeGroup.id] = activeGroup.unread_notice_count;
-  }, [activeGroup, preferences.sound, preferences.vibration]);
+  }, [activeGroup, preferences.sound, preferences.vibration, pushPreferences.enabled, pushPreferences.notice]);
 
 
   useEffect(() => {
     if (!notice) return; const timer = window.setTimeout(() => setNotice(""), 3600); return () => window.clearTimeout(timer);
   }, [notice]);
+
+
+  useEffect(() => {
+    if (!user) return;
+    if (!("Notification" in window) || !("serviceWorker" in navigator) || !("PushManager" in window)) {
+      setNotificationPermission("unsupported"); return;
+    }
+    setNotificationPermission(Notification.permission);
+    const standalone = window.matchMedia("(display-mode: standalone)").matches || Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
+    if (/iPhone|iPad|iPod/i.test(navigator.userAgent) && !standalone) return;
+    if (Notification.permission === "granted") {
+      void connectPushNotifications(false).catch(() => undefined);
+    } else if (Notification.permission === "default" && sessionStorage.getItem("duldul-notification-prompt-dismissed") !== "1") {
+      setNotificationPromptOpen(true);
+    }
+  }, [user?.id]);
 
 
   async function register(displayName: string, avatarEmoji: string) {
@@ -427,19 +442,53 @@ export default function DuldulApp() {
     });
     applyApp(joined); setActiveGroupId(joined.groupId); setJoinInviteOpen(false); setGroupMenu(false); setTab("home"); clearPendingInvite(); setNotice("초대받은 모임을 이 둘둘에 추가했어요.");
   }
-  async function enablePushNotifications() {
+  async function connectPushNotifications(requestPermission = true) {
     if (!user || !("Notification" in window) || !("serviceWorker" in navigator) || !("PushManager" in window)) throw new Error("이 기기에서는 푸시 알림을 사용할 수 없어요.");
     const standalone = window.matchMedia("(display-mode: standalone)").matches || Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
     if (/iPhone|iPad|iPod/i.test(navigator.userAgent) && !standalone) throw new Error("아이폰은 먼저 공유 버튼에서 ‘홈 화면에 추가’한 뒤, 설치된 둘둘에서 알림을 켜 주세요.");
-    const permission = await Notification.requestPermission();
+    const permission = Notification.permission === "granted" ? "granted" : requestPermission ? await Notification.requestPermission() : Notification.permission;
+    setNotificationPermission(permission);
     if (permission !== "granted") throw new Error("기기 설정에서 둘둘 알림을 허용해 주세요.");
     const config = await requestJson<{ enabled: boolean; publicKey: string }>("/api/push");
     if (!config.enabled || !config.publicKey) throw new Error("알림 서버 설정이 아직 완료되지 않았어요.");
     const registration = await navigator.serviceWorker.ready;
     const existing = await registration.pushManager.getSubscription();
     const subscription = existing || await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: applicationServerKey(config.publicKey) });
-    await requestJson<{ ok: boolean }>("/api/push", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ userId: user.id, subscription: subscription.toJSON() }) });
-    setNotice("공지 푸시 알림을 연결했어요.");
+    const data = await requestJson<{ ok: boolean; preferences: PushPreferences }>("/api/push", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ userId: user.id, subscription: subscription.toJSON() }) });
+    const next = data.preferences || defaultPushPreferences;
+    setPushPreferences(next); setNotificationPromptOpen(false);
+    return next;
+  }
+  async function enablePushNotifications() {
+    const next = await connectPushNotifications(true);
+    setNotice("공지·사진·한마디·채팅 알림을 켰어요.");
+    return next;
+  }
+  async function savePushPreferences(next: PushPreferences) {
+    if (!user || !("Notification" in window) || !("serviceWorker" in navigator)) throw new Error("이 기기에서는 알림 설정을 바꿀 수 없어요.");
+    const previous = pushPreferences;
+    setPushPreferences(next);
+    try {
+      if (Notification.permission !== "granted") {
+        if (!next.enabled) { setPushPreferences(next); return; }
+        await connectPushNotifications(true);
+      }
+      const registration = await navigator.serviceWorker.ready;
+      let subscription = await registration.pushManager.getSubscription();
+      if (!subscription && next.enabled) {
+        await connectPushNotifications(false);
+        subscription = await registration.pushManager.getSubscription();
+      }
+      if (!subscription) { setPushPreferences(next); return; }
+      const data = await requestJson<{ ok: boolean; preferences: PushPreferences }>("/api/push", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "preferences", userId: user.id, endpoint: subscription.endpoint, preferences: next }),
+      });
+      setPushPreferences(data.preferences || next);
+      setNotice(next.enabled ? "알림 설정을 저장했어요." : "이 기기의 둘둘 알림을 껐어요.");
+    } catch (error) {
+      setPushPreferences(previous); throw error;
+    }
   }
   async function openNotifications() {
     if (!activeGroup || !user) return;
@@ -494,6 +543,7 @@ export default function DuldulApp() {
         } catch (error) { setNotice(error instanceof Error ? error.message : "기록을 삭제하지 못했어요."); }
       }} />}
       {tab === "settings" && activeGroup && <SettingsView user={user} group={activeGroup} groups={groups} onInvite={() => setInviteOptionsOpen(true)} onJoinInvite={() => setJoinInviteOpen(true)} onEnableNotifications={enablePushNotifications}
+        notificationPermission={notificationPermission} pushPreferences={pushPreferences} onSavePushPreferences={savePushPreferences}
         onProfile={async (name, emoji) => { try { await postApp("updateProfile", { displayName: name, avatarEmoji: emoji }); setNotice("프로필을 저장했어요."); } catch (error) { setNotice(error instanceof Error ? error.message : "프로필을 저장하지 못했어요."); } }}
         onPreferences={async (values) => { try {
           const prepared = { ...values } as Record<string, unknown>;
@@ -527,6 +577,7 @@ export default function DuldulApp() {
     {inviteOptionsOpen && <InviteOptionsModal onClose={() => setInviteOptionsOpen(false)} onCreate={createInvite} />}
     {inviteOpen && <InviteModal url={inviteUrl} expiryDays={inviteExpiry} groupName={activeGroup?.name || "모임"} onClose={() => setInviteOpen(false)} onShare={shareInvite} />}
     {joinInviteOpen && <JoinInviteModal onClose={() => setJoinInviteOpen(false)} onJoin={joinInvitedGroup} />}
+    {notificationPromptOpen && <NotificationOptInModal onEnable={enablePushNotifications} onLater={() => { setNotificationPromptOpen(false); sessionStorage.setItem("duldul-notification-prompt-dismissed", "1"); }} />}
     {notificationOpen && activeGroup && <NotificationModal group={activeGroup} canPost={["owner", "manager"].includes(activeGroup.role)} onClose={() => setNotificationOpen(false)} onPost={async (title, body) => {
       try { await postApp("postNotice", { groupId: activeGroup.id, title, body }); setNotice("공지를 올렸어요."); } catch (error) { setNotice(error instanceof Error ? error.message : "공지를 올리지 못했어요."); throw error; }
     }} />}
@@ -683,23 +734,26 @@ function RecordsView({ records, user, onAdd, onDelete }: { records: RecordItem[]
 }
 
 
-function SettingsView({ user, group, groups, onInvite, onJoinInvite, onEnableNotifications, onProfile, onPreferences, onInterests, onCreateGroup, onAdmin, onEnvironment }: {
-  user: User; group: Group; groups: Group[]; onInvite: () => void; onJoinInvite: () => void; onEnableNotifications: () => Promise<void>;
+function SettingsView({ user, group, groups, onInvite, onJoinInvite, onEnableNotifications, notificationPermission, pushPreferences, onSavePushPreferences, onProfile, onPreferences, onInterests, onCreateGroup, onAdmin, onEnvironment }: {
+  user: User; group: Group; groups: Group[]; onInvite: () => void; onJoinInvite: () => void; onEnableNotifications: () => Promise<PushPreferences>;
+  notificationPermission: NotificationPermission | "unsupported"; pushPreferences: PushPreferences; onSavePushPreferences: (preferences: PushPreferences) => Promise<void>;
   onProfile: (name: string, emoji: string) => void; onPreferences: (values: Record<string, unknown>) => Promise<void>;
   onInterests: (interests: string[]) => Promise<void>; onCreateGroup: () => void; onAdmin: () => void; onEnvironment: () => void;
 }) {
-  const [name, setName] = useState(user.display_name); const [emoji, setEmoji] = useState(user.avatar_emoji); const [notification, setNotification] = useState(typeof Notification !== "undefined" ? Notification.permission : "unsupported");
+  const [name, setName] = useState(user.display_name); const [emoji, setEmoji] = useState(user.avatar_emoji);
   const [homeAddress, setHomeAddress] = useState(user.home_address || ""); const [homeLat, setHomeLat] = useState<number | "">(user.home_lat ?? ""); const [homeLon, setHomeLon] = useState<number | "">(user.home_lon ?? "");
   const [vehicleModel, setVehicleModel] = useState(user.vehicle_model || ""); const [vehicleFuel, setVehicleFuel] = useState(user.vehicle_fuel || ""); const [vehicleEfficiency, setVehicleEfficiency] = useState<number | "">(user.vehicle_efficiency || "");
   const [interests, setInterests] = useState(group.interests || []); const [saving, setSaving] = useState(false);
   useEffect(() => { setName(user.display_name); setEmoji(user.avatar_emoji); setHomeAddress(user.home_address || ""); setHomeLat(user.home_lat ?? ""); setHomeLon(user.home_lon ?? ""); setVehicleModel(user.vehicle_model || ""); setVehicleFuel(user.vehicle_fuel || ""); setVehicleEfficiency(user.vehicle_efficiency || ""); }, [user]);
   useEffect(() => setInterests(group.interests || []), [group.id, group.interests]);
   const toggleInterest = (item: string) => setInterests((current) => current.includes(item) ? current.filter((value) => value !== item) : current.length < 4 ? [...current, item] : current);
+  const saveNotificationChange = (next: PushPreferences) => void onSavePushPreferences(next).catch((error) => window.alert(error instanceof Error ? error.message : "알림 설정을 저장하지 못했어요."));
   return <div className="page settings-page"><header className="page-heading"><div><small>내 정보와 모임 관리</small><h1>설정</h1></div></header>
     <section className="profile-settings card"><div className="big-avatar">{emoji}</div><div><label>이름 또는 별명<input value={name} onChange={(event) => setName(event.target.value)} maxLength={30} /></label><div className="emoji-picker">{avatarOptions.map((option) => <button className={emoji === option ? "active" : ""} key={option} onClick={() => setEmoji(option)}>{option}</button>)}</div><button className="primary-button" onClick={() => onProfile(name.trim(), emoji)}>프로필 저장</button></div></section>
     <section className="preference-card card"><header><div><MapPin /><strong>출발 위치와 차량</strong></div><small>추천 거리·시간 계산용</small></header><label>출발 주소<input value={homeAddress} onChange={(event) => { setHomeAddress(event.target.value); setHomeLat(""); setHomeLon(""); }} placeholder="예: 부산 해운대구" /></label><button className="secondary-button" onClick={() => navigator.geolocation?.getCurrentPosition((position) => { setHomeLat(Number(position.coords.latitude.toFixed(6))); setHomeLon(Number(position.coords.longitude.toFixed(6))); if (!homeAddress) setHomeAddress("현재 위치"); }, () => window.alert("현재 위치를 가져오지 못했어요."), { enableHighAccuracy: true, timeout: 10000 })}><MapPin /> 현재 위치 사용</button><div className="two-inputs"><label>차량 모델<input value={vehicleModel} onChange={(event) => setVehicleModel(event.target.value)} placeholder="예: K5" /></label><label>연료<select value={vehicleFuel} onChange={(event) => setVehicleFuel(event.target.value)}><option value="">선택 안 함</option><option>휘발유</option><option>경유</option><option>LPG</option><option>하이브리드</option><option>전기</option></select></label></div><label>평균 연비(km/L)<input type="number" min="0" step="0.1" value={vehicleEfficiency} onChange={(event) => setVehicleEfficiency(event.target.value === "" ? "" : Number(event.target.value))} /></label><button className="primary-button" disabled={saving} onClick={async () => { setSaving(true); try { await onPreferences({ homeAddress: homeAddress.trim(), homeLat, homeLon, vehicleModel: vehicleModel.trim(), vehicleFuel, vehicleEfficiency }); } finally { setSaving(false); } }}>{saving ? "저장 중…" : "위치·차량 저장"}</button></section>
     <section className="interest-settings card"><header><div><Sparkles /><strong>모임 관심사</strong></div><small>최대 4개</small></header><div className="interest-select">{interestOptions.map((item) => <button className={interests.includes(item) ? "active" : ""} key={item} onClick={() => toggleInterest(item)}>{item}</button>)}</div>{["owner", "manager"].includes(group.role) ? <button className="secondary-button" onClick={() => void onInterests(interests)}>관심사 저장</button> : <small>모임장 또는 운영자가 바꿀 수 있어요.</small>}</section>
-    <section className="settings-list card"><button onClick={async () => { try { await onEnableNotifications(); setNotification("granted"); } catch (error) { window.alert(error instanceof Error ? error.message : "알림을 연결하지 못했어요."); } }}><Bell /><div><strong>공지 푸시 알림</strong><small>{notification === "granted" ? "앱을 닫아도 새 공지를 알려드려요." : "한 번 눌러 이 기기의 알림을 연결하세요."}</small></div><ChevronRight /></button><button onClick={onJoinInvite}><UserPlus /><div><strong>초대받은 모임 추가</strong><small>동창·창단 모임을 이 둘둘 하나에 모아요.</small></div><ChevronRight /></button><button onClick={onInvite}><Link2 /><div><strong>{group.name} 초대장</strong><small>초대 링크를 만들어 공유합니다.</small></div><ChevronRight /></button><button onClick={onCreateGroup}><UsersRound /><div><strong>새 모임 만들기</strong><small>현재 {groups.length}개 모임에 참여 중이에요.</small></div><ChevronRight /></button>{["owner", "manager"].includes(group.role) && <button onClick={onAdmin}><Shield /><div><strong>관리자 센터</strong><small>운영자와 모임원을 관리합니다.</small></div><ChevronRight /></button>}<button onClick={onEnvironment}><Settings /><div><strong>앱 환경</strong><small>테마, 글자 크기, 시작 화면, 소리와 진동</small></div><ChevronRight /></button></section>
+    <section className="notification-settings card"><header><div><Bell /><strong>새 소식 알림</strong></div><small>{notificationPermission === "granted" ? "이 기기에 연결됨" : "휴대전화에서 한 번 허용해 주세요"}</small></header>{notificationPermission !== "granted" ? <button className="primary-button" onClick={async () => { try { await onEnableNotifications(); } catch (error) { window.alert(error instanceof Error ? error.message : "알림을 연결하지 못했어요."); } }}><Bell /> 알림 켜기</button> : <><label className="notification-master"><span><strong>전체 알림</strong><small>필요 없을 때 한 번에 끌 수 있어요.</small></span><input type="checkbox" checked={pushPreferences.enabled} onChange={(event) => saveNotificationChange({ ...pushPreferences, enabled: event.target.checked })} /></label><div className="notification-category-grid">{([{ key: "notice", label: "공지", copy: "운영자가 새 공지를 올릴 때" }, { key: "photo", label: "사진", copy: "모임원이 사진을 올릴 때" }, { key: "note", label: "한마디", copy: "오늘 한 줄을 남길 때" }, { key: "chat", label: "채팅", copy: "새 채팅이 도착할 때" }] as const).map((item) => <label key={item.key} className={!pushPreferences.enabled ? "disabled" : ""}><span><strong>{item.label}</strong><small>{item.copy}</small></span><input type="checkbox" disabled={!pushPreferences.enabled} checked={pushPreferences[item.key]} onChange={(event) => saveNotificationChange({ ...pushPreferences, [item.key]: event.target.checked })} /></label>)}</div></>}</section>
+    <section className="settings-list card"><button onClick={onJoinInvite}><UserPlus /><div><strong>초대받은 모임 추가</strong><small>동창·창단 모임을 이 둘둘 하나에 모아요.</small></div><ChevronRight /></button><button onClick={onInvite}><Link2 /><div><strong>{group.name} 초대장</strong><small>초대 링크를 만들어 공유합니다.</small></div><ChevronRight /></button><button onClick={onCreateGroup}><UsersRound /><div><strong>새 모임 만들기</strong><small>현재 {groups.length}개 모임에 참여 중이에요.</small></div><ChevronRight /></button>{["owner", "manager"].includes(group.role) && <button onClick={onAdmin}><Shield /><div><strong>관리자 센터</strong><small>운영자와 모임원을 관리합니다.</small></div><ChevronRight /></button>}<button onClick={onEnvironment}><Settings /><div><strong>앱 환경</strong><small>테마, 글자 크기, 시작 화면, 소리와 진동</small></div><ChevronRight /></button></section>
     <section className="about-card card"><strong>둘둘</strong><p>여러 모임의 일정, 추억, 대화를 한곳에 모으는 AI 모임 앱</p><small>모임 {groups.length}개가 이 앱 하나에 연결되어 있어요.</small></section></div>;
 }
 
@@ -822,6 +876,12 @@ function InviteOptionsModal({ onClose, onCreate }: { onClose: () => void; onCrea
 function InviteModal({ url, expiryDays, groupName, onClose, onShare }: { url: string; expiryDays: number; groupName: string; onClose: () => void; onShare: () => Promise<void> }) {
   return <div className="modal-backdrop"><section className="dialog invite-dialog"><header><div><small>{expiryDays === 0 ? "무기한 사용 가능" : `${expiryDays}일 동안 사용 가능`}</small><h2>{groupName} 초대장</h2></div><button onClick={onClose}><X /></button></header><div className="invite-art"><UsersRound /><strong>둘둘에서 함께해요</strong><p>링크를 누르면 프로필을 만든 뒤 이 모임에 자동으로 합류합니다.</p></div><label>초대 링크<div className="copy-field"><input readOnly value={url} className="selectable" /><button onClick={async () => { await navigator.clipboard.writeText(url); }}><Copy /></button></div></label><button className="primary-button" onClick={() => void onShare()}><Send /> 초대장 공유하기</button></section></div>;
 }
+function NotificationOptInModal({ onEnable, onLater }: { onEnable: () => Promise<PushPreferences>; onLater: () => void }) {
+  const [busy, setBusy] = useState(false); const [error, setError] = useState("");
+  return <div className="modal-backdrop"><section className="dialog notification-opt-in"><div className="notification-opt-in-icon"><Bell /></div><small>둘둘 새 소식</small><h2>알림을 켜드릴까요?</h2><p>공지, 사진, 오늘 한마디와 채팅이 올라오면 바로 알려드려요. 필요 없을 때는 설정에서 전체 또는 항목별로 끌 수 있어요.</p>{error && <p className="form-error">{error}</p>}<button className="primary-button" disabled={busy} onClick={async () => { setBusy(true); setError(""); try { await onEnable(); } catch (cause) { setError(cause instanceof Error ? cause.message : "알림을 켜지 못했어요."); } finally { setBusy(false); } }}><Bell /> {busy ? "연결하는 중…" : "알림 켜기"}</button><button className="notification-later" disabled={busy} onClick={onLater}>나중에</button></section></div>;
+}
+
+
 function NotificationModal({ group, canPost, onClose, onPost }: { group: Group; canPost: boolean; onClose: () => void; onPost: (title: string, body: string) => Promise<void> }) {
   const [title, setTitle] = useState(""); const [body, setBody] = useState(""); const [busy, setBusy] = useState(false); const [posting, setPosting] = useState(false);
   return <div className="modal-backdrop"><section className="dialog notification-dialog"><header><div><small>{group.name}</small><h2>공지와 알림</h2></div><button onClick={onClose}><X /></button></header>{canPost && <><button className="secondary-button" onClick={() => setPosting((value) => !value)}><Megaphone /> {posting ? "작성 닫기" : "새 공지 작성"}</button>{posting && <div className="notice-form"><label>제목<input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={80} /></label><label>내용<textarea value={body} onChange={(event) => setBody(event.target.value)} rows={4} maxLength={600} /></label><button className="primary-button" disabled={busy || !title.trim()} onClick={async () => { setBusy(true); try { await onPost(title.trim(), body.trim()); setTitle(""); setBody(""); setPosting(false); } finally { setBusy(false); } }}>{busy ? "올리는 중…" : "공지 올리기"}</button></div>}</>}<div className="notice-list">{group.notices?.map((item) => <article key={item.id}><header><span>{item.author_emoji || "📢"}</span><div><strong>{item.title}</strong><small>{item.author_name || "운영자"} · {timeAgo(item.created_at)}</small></div></header>{item.body && <p>{item.body}</p>}</article>)}{!group.notices?.length && <p className="empty-copy">새 공지가 없어요. 그래서 빨간 점도 뜨지 않아요.</p>}</div></section></div>;
