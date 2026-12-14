@@ -61,22 +61,27 @@ const runtime = globalThis as typeof globalThis & {
 
 const worker = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    // Block API routes before reading credentials or dispatching requests.
+    const path = decodeURIComponent(new URL(request.url).pathname).replaceAll("\\\\", "/");
+    if (/(?:^|\\/)api(?:\\/|$)/i.test(path) || !["GET", "HEAD"].includes(request.method)) {
+      return Response.json({ error: "API disabled" }, { status: 503 });
+    }
     runtime.__DULDUL_DB__ = env.DB;
     runtime.__DULDUL_BUCKET__ = env.BUCKET;
     runtime.__DULDUL_INVITE_CODE__ = env.INVITE_CODE;
     runtime.__DULDUL_SESSION_TOKEN__ = env.SESSION_TOKEN;
-    runtime.__DULDUL_TOUR_API_KEY__ = env.TOUR_API_KEY;
-    runtime.__DULDUL_TMAP_API_KEY__ = env.TMAP_APP_KEY;
-    runtime.__DULDUL_GEMINI_API_KEY__ = env.GEMINI_API_KEY;
+    runtime.__DULDUL_TOUR_API_KEY__ = "";
+    runtime.__DULDUL_TMAP_API_KEY__ = "";
+    runtime.__DULDUL_GEMINI_API_KEY__ = "";
     runtime.__DULDUL_GEMINI_MODEL__ = env.GEMINI_MODEL;
-    runtime.__DULDUL_GROQ_API_KEY__ = env.GROQ_API_KEY;
-    runtime.__DULDUL_OPENROUTER_API_KEY__ = env.OPENROUTER_API_KEY;
+    runtime.__DULDUL_GROQ_API_KEY__ = "";
+    runtime.__DULDUL_OPENROUTER_API_KEY__ = "";
     runtime.__DULDUL_LLAMA_MODEL__ = env.LLAMA_MODEL;
     runtime.__DULDUL_VAPID_PUBLIC_KEY__ = env.VAPID_PUBLIC_KEY;
-    runtime.__DULDUL_VAPID_PRIVATE_KEY__ = env.VAPID_PRIVATE_KEY;
+    runtime.__DULDUL_VAPID_PRIVATE_KEY__ = "";
     runtime.__DULDUL_NAVER_CLIENT_ID__ = env.NAVER_CLIENT_ID;
-    runtime.__DULDUL_NAVER_CLIENT_SECRET__ = env.NAVER_CLIENT_SECRET;
-    runtime.__DULDUL_KAKAO_REST_API_KEY__ = env.KAKAO_REST_API_KEY;
+    runtime.__DULDUL_NAVER_CLIENT_SECRET__ = "";
+    runtime.__DULDUL_KAKAO_REST_API_KEY__ = "";
     const url = new URL(request.url);
 
     if (url.pathname === "/_vinext/image") {
