@@ -62,8 +62,8 @@ const runtime = globalThis as typeof globalThis & {
 const worker = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     // Block API routes before reading credentials or dispatching requests.
-    const path = decodeURIComponent(new URL(request.url).pathname).replaceAll("\\\\", "/");
-    if (/(?:^|\\/)api(?:\\/|$)/i.test(path) || !["GET", "HEAD"].includes(request.method)) {
+    const path = decodeURIComponent(new URL(request.url).pathname).replaceAll("\\", "/");
+    if (path.toLowerCase().split("/").includes("api") || !["GET", "HEAD"].includes(request.method)) {
       return Response.json({ error: "API disabled" }, { status: 503 });
     }
     runtime.__DULDUL_DB__ = env.DB;
